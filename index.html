@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Strict Fullscreen Lockdown Monitor</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-alt: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --danger: #ef4444;
+      --danger-bg: rgba(239, 68, 68, 0.15);
+      --warning: #f59e0b;
+      --success: #10b981;
+      --border: #334155;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    /* Top Status Bar */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.05rem;
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+
+    .status-dot.active {
+      background: var(--success);
+      box-shadow: 0 0 8px var(--success);
+    }
+
+    .stats {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font-size: 0.9rem;
+    }
+
+    .badge {
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-weight: 600;
+      background: var(--surface-alt);
+    }
+
+    .badge.danger {
+      background: var(--danger-bg);
+      color: #fca5a5;
+      border: 1px solid var(--danger);
+    }
+
+    /* Main Workspace */
+    main {
+      flex: 1;
+      max-width: 960px;
+      width: 100%;
+      margin: 28px auto;
+      padding: 0 20px;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+    }
+
+    h1, h2 {
+      margin-bottom: 10px;
+      font-size: 1.25rem;
+    }
+
+    p {
+      color: var(--muted);
+      line-height: 1.55;
+      margin-bottom: 16px;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 150px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      font-size: 0.95rem;
+      resize: vertical;
+      -webkit-user-select: text;
+      user-select: text;
+    }
+
+    textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+
+    button {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      padding: 12px 20px;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    button:hover {
+      background: var(--primary-hover);
+    }
+
+    button.danger-btn {
+      background: var(--danger);
+    }
+
+    button.danger-btn:hover {
+      background: #dc2626;
+    }
+
+    /* Violation Audit Log */
+    .log-list {
+      list-style: none;
+      max-height: 240px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .log-item {
+      background: var(--bg);
+      border-left: 4px solid var(--danger);
+      padding: 10px 14px;
+      border-radius: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.88rem;
+      gap: 12px;
+    }
+
+    .log-item .reason {
+      font-weight: 600;
+      color: #fca5a5;
+    }
+
+    .log-item .time {
+      color: var(--muted);
+      font-family: monospace;
+      white-space: nowrap;
+    }
+
+    .empty-log {
+      color: var(--muted);
+      font-size: 0.9rem;
+      font-style: italic;
+    }
+
+    /* Overlays (Start Screen, Violation Modal, Lockout Screen) */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.96);
+      backdrop-filter: blur(10px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 9999;
+    }
+
+    .overlay.hidden {
+      display: none;
+    }
+
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      max-width: 480px;
+      width: 100%;
+      padding: 28px;
+      text-align: center;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+    }
+
+    .modal.alert {
+      border-color: var(--danger);
+    }
+
+    .modal-icon {
+      font-size: 2.5rem;
+      margin-bottom: 12px;
+    }
+
+    .rules-list {
+      text-align: left;
+      background: var(--bg);
+      padding: 14px 18px;
+      border-radius: 8px;
+      margin-bottom: 20px;
+      font-size: 0.88rem;
+      color: var(--muted);
+      line-height: 1.7;
+    }
+
+    .rules-list li {
+      margin-left: 16px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Bar -->
+  <header>
+    <div class="brand">
+      <span id="statusDot" class="status-dot"></span>
+      <span>Proctored Fullscreen Session</span>
+    </div>
+    <div class="stats">
+      <span id="timerDisplay" class="badge">Time: 00:00</span>
+      <span id="violationCounter" class="badge danger">Violations: 0 / 3</span>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main>
+    <section class="card">
+      <h2>Protected Assessment / Kiosk Workspace</h2>
+      <p>
+        Your session is actively monitored. Exiting fullscreen, pressing the Back button,
+        switching tabs/apps, opening notifications, or pressing volume/system keys will record a violation.
+      </p>
+      <textarea id="workInput" placeholder="Type your response here..."></textarea>
+      <div style="margin-top: 16px; display: flex; justify-content: flex-end;">
+        <button id="finishBtn">Submit &amp; End Session</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Violation Audit Log</h2>
+      <ul id="logList" class="log-list">
+        <li class="empty-log">No violations recorded.</li>
+      </ul>
+    </section>
+  </main>
+
+  <!-- 1. Start Gate Overlay (User gesture required by browsers for Fullscreen API) -->
+  <div id="startOverlay" class="overlay">
+    <div class="modal">
+      <div class="modal-icon">🔒</div>
+      <h1>Fullscreen Lockdown Required</h1>
+      <p>This session runs in strict fullscreen mode. The following actions trigger an immediate violation:</p>
+      <ul class="rules-list">
+        <li>Exiting fullscreen mode (<code>Esc</code> / <code>F11</code>)</li>
+        <li>Pressing the browser <strong>Back</strong> button or gesture</li>
+        <li>Switching tabs, windows, or applications</li>
+        <li>Pulling down notifications or losing window focus</li>
+        <li>Pressing <strong>Volume</strong> buttons or system shortcuts</li>
+      </ul>
+      <button id="startBtn">Enter Fullscreen &amp; Begin</button>
+    </div>
+  </div>
+
+  <!-- 2. Violation Warning Overlay -->
+  <div id="violationOverlay" class="overlay hidden">
+    <div class="modal alert">
+      <div class="modal-icon">⚠️</div>
+      <h1 style="color: #fca5a5;">Violation Detected</h1>
+      <p id="violationMessage">Unauthorized action detected.</p>
+      <p id="strikeStatus" style="font-weight: 600; color: var(--text);"></p>
+      <button id="resumeBtn" class="danger-btn">Acknowledge &amp; Return to Fullscreen</button>
+    </div>
+  </div>
+
+  <!-- 3. Terminated / Max Violations Lockout Overlay -->
+  <div id="lockoutOverlay" class="overlay hidden">
+    <div class="modal alert">
+      <div class="modal-icon">🚫</div>
+      <h1 style="color: #ef4444;">Session Terminated</h1>
+      <p id="lockoutReason">Maximum violation limit reached. Your session has been locked and logged.</p>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // Configuration
+      const MAX_VIOLATIONS = 3;
+      const VIOLATION_COOLDOWN_MS = 700; // Prevents double-counting simultaneous blur + fullscreenchange
+
+      // State
+      let sessionActive = false;
+      let sessionTerminated = false;
+      let violations = [];
+      let lastViolationTime = 0;
+      let secondsElapsed = 0;
+      let timerInterval = null;
+
+      // DOM Elements
+      const startOverlay = document.getElementById("startOverlay");
+      const violationOverlay = document.getElementById("violationOverlay");
+      const lockoutOverlay = document.getElementById("lockoutOverlay");
+      const violationMessage = document.getElementById("violationMessage");
+      const strikeStatus = document.getElementById("strikeStatus");
+      const lockoutReason = document.getElementById("lockoutReason");
+      const violationCounter = document.getElementById("violationCounter");
+      const logList = document.getElementById("logList");
+      const statusDot = document.getElementById("statusDot");
+      const timerDisplay = document.getElementById("timerDisplay");
+
+      // --- Fullscreen Helpers ---
+      async function enterFullscreen() {
+        const el = document.documentElement;
+        try {
+          if (el.requestFullscreen) {
+            await el.requestFullscreen({ navigationUI: "hide" });
+          } else if (el.webkitRequestFullscreen) {
+            await el.webkitRequestFullscreen();
+          } else if (el.msRequestFullscreen) {
+            await el.msRequestFullscreen();
+          }
+        } catch (err) {
+          console.warn("Fullscreen request blocked:", err);
+        }
+      }
+
+      function isFullscreen() {
+        return Boolean(
+          document.fullscreenElement ||
+          document.webkitFullscreenElement ||
+          document.msFullscreenElement
+        );
+      }
+
+      // --- History / Back Button Trap ---
+      function lockBackNavigation() {
+        history.pushState({ locked: true }, "", window.location.href);
+      }
+
+      window.addEventListener("popstate", () => {
+        if (!sessionActive || sessionTerminated) return;
+        lockBackNavigation();
+        registerViolation("Back Navigation Attempted", "User triggered browser back button or swipe gesture.");
+      });
+
+      // --- Core Violation Handler ---
+      function registerViolation(type, detail) {
+        if (!sessionActive || sessionTerminated) return;
+
+        const now = Date.now();
+        if (now - lastViolationTime < VIOLATION_COOLDOWN_MS) return;
+        lastViolationTime = now;
+
+        const timestamp = new Date().toLocaleTimeString();
+        violations.push({ type, detail, timestamp });
+
+        updateUI();
+
+        if (violations.length >= MAX_VIOLATIONS) {
+          terminateSession(`Session locked after ${violations.length} violations. Latest: ${type}.`);
+          return;
+        }
+
+        violationMessage.textContent = `${type}: ${detail}`;
+        strikeStatus.textContent = `Strike ${violations.length} of ${MAX_VIOLATIONS}`;
+        violationOverlay.classList.remove("hidden");
+      }
+
+      function updateUI() {
+        violationCounter.textContent = `Violations: ${violations.length} / ${MAX_VIOLATIONS}`;
+        logList.innerHTML = "";
+
+        violations.slice().reverse().forEach((v, idx) => {
+          const li = document.createElement("li");
+          li.className = "log-item";
+          li.innerHTML = `
+            <div>
+              <div class="reason">#${violations.length - idx} — ${v.type}</div>
+              <div style="color: var(--muted); font-size: 0.82rem;">${v.detail}</div>
+            </div>
+            <span class="time">${v.timestamp}</span>
+          `;
+          logList.appendChild(li);
+        });
+      }
+
+      function terminateSession(reason) {
+        sessionActive = false;
+        sessionTerminated = true;
+        clearInterval(timerInterval);
+        statusDot.classList.remove("active");
+        violationOverlay.classList.add("hidden");
+        lockoutReason.textContent = reason;
+        lockoutOverlay.classList.remove("hidden");
+        document.getElementById("workInput").disabled = true;
+      }
+
+      // --- 1. Detect Fullscreen Exit ---
+      function handleFullscreenChange() {
+        if (!sessionActive || sessionTerminated) return;
+        if (!isFullscreen()) {
+          registerViolation("Exited Fullscreen", "Fullscreen mode was exited.");
+        }
+      }
+      document.addEventListener("fullscreenchange", handleFullscreenChange);
+      document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
+
+      // --- 2. Detect Tab Switch / App Switch ---
+      document.addEventListener("visibilitychange", () => {
+        if (!sessionActive || sessionTerminated) return;
+        if (document.hidden) {
+          registerViolation("Tab / App Switched", "Page became hidden (switched tab, minimized, or switched app).");
+        }
+      });
+
+      // --- 3. Detect Window Blur (Notifications, Alt+Tab, Split-Screen, Control Center) ---
+      window.addEventListener("blur", () => {
+        if (!sessionActive || sessionTerminated) return;
+        // Slight delay to distinguish fullscreen exit from external focus loss
+        setTimeout(() => {
+          if (!document.hasFocus() && sessionActive && !sessionTerminated) {
+            registerViolation(
+              "Focus Lost / Notification Overlay",
+              "Window lost focus (notification shade opened, external popup, or window switch)."
+            );
+          }
+        }, 100);
+      });
+
+      // --- 4. Detect Volume Buttons & Restricted Keys ---
+      const VOLUME_KEYS = new Set([
+        "AudioVolumeUp",
+        "AudioVolumeDown",
+        "AudioVolumeMute",
+        "VolumeUp",
+        "VolumeDown",
+        "VolumeMute"
+      ]);
+
+      const BLOCKED_KEYS = new Set([
+        "Escape",
+        "F11",
+        "F12",
+        "PrintScreen",
+        "Meta",
+        "OS",
+        "ContextMenu"
+      ]);
+
+      function handleKeyEvent(e) {
+        if (!sessionActive || sessionTerminated) return;
+
+        // Volume keys (KeyCodes 173, 174, 175 on older engines)
+        if (
+          VOLUME_KEYS.has(e.key) ||
+          VOLUME_KEYS.has(e.code) ||
+          [173, 174, 175].includes(e.keyCode)
+        ) {
+          e.preventDefault();
+          registerViolation("Volume Button Pressed", `Hardware/media volume key detected (${e.key || e.code}).`);
+          return;
+        }
+
+        // System / Escape / DevTools keys
+        if (BLOCKED_KEYS.has(e.key) || BLOCKED_KEYS.has(e.code)) {
+          e.preventDefault();
+          registerViolation("Restricted Key Pressed", `Blocked system key detected (${e.key}).`);
+          return;
+        }
+
+        // Restricted shortcuts (Ctrl/Cmd + C/V/X/P/S/U/R/W/T/N, Alt+Tab, DevTools)
+        if ((e.ctrlKey || e.metaKey) && ["c", "v", "x", "p", "s", "u", "r", "w", "t", "n"].includes(e.key.toLowerCase())) {
+          e.preventDefault();
+          registerViolation("Restricted Shortcut", `Blocked shortcut (${e.ctrlKey ? "Ctrl" : "Cmd"}+${e.key.toUpperCase()}).`);
+          return;
+        }
+
+        if ((e.ctrlKey || e.metaKey) && e.shiftKey && ["i", "j", "c"].includes(e.key.toLowerCase())) {
+          e.preventDefault();
+          registerViolation("DevTools Shortcut", "Attempted to open developer tools.");
+        }
+      }
+
+      window.addEventListener("keydown", handleKeyEvent, { capture: true });
+      window.addEventListener("keyup", (e) => {
+        // PrintScreen often only fires on keyup
+        if (e.key === "PrintScreen" || e.code === "PrintScreen") {
+          registerViolation("Screenshot Attempted", "PrintScreen key detected.");
+        }
+      }, { capture: true });
+
+      // --- 5. Block Context Menu, Copy/Paste & Page Unload ---
+      document.addEventListener("contextmenu", (e) => e.preventDefault());
+      ["copy", "cut", "paste"].forEach((evt) => {
+        document.addEventListener(evt, (e) => {
+          if (!sessionActive || sessionTerminated) return;
+          e.preventDefault();
+          registerViolation("Clipboard Blocked", `Attempted to ${evt} content.`);
+        });
+      });
+
+      window.addEventListener("beforeunload", (e) => {
+        if (sessionActive && !sessionTerminated) {
+          e.preventDefault();
+          e.returnValue = "";
+        }
+      });
+
+      // --- Session Controls ---
+      document.getElementById("startBtn").addEventListener("click", async () => {
+        await enterFullscreen();
+        lockBackNavigation();
+        sessionActive = true;
+        startOverlay.classList.add("hidden");
+        statusDot.classList.add("active");
+
+        timerInterval = setInterval(() => {
+          secondsElapsed++;
+          const mins = String(Math.floor(secondsElapsed / 60)).padStart(2, "0");
+          const secs = String(secondsElapsed % 60).padStart(2, "0");
+          timerDisplay.textContent = `Time: ${mins}:${secs}`;
+        }, 1000);
+      });
+
+      document.getElementById("resumeBtn").addEventListener("click", async () => {
+        await enterFullscreen();
+        lockBackNavigation();
+        violationOverlay.classList.add("hidden");
+      });
+
+      document.getElementById("finishBtn").addEventListener("click", () => {
+        sessionActive = false;
+        clearInterval(timerInterval);
+        statusDot.classList.remove("active");
+        if (isFullscreen() && document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
+        alert(`Session submitted cleanly with ${violations.length} violation(s).`);
+      });
+    })();
+  </script>
+</body>
+</html>
