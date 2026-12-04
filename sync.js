@@ -1,9 +1,15 @@
 window.ProctorSync = (() => {
-  const STORAGE_KEY = "proctordesk_sessions_v1";
-  const CLOUD_URL_KEY = "proctordesk_firebase_url_v1";
+  const STORAGE_KEY = "exam_proctor_sessions_v2";
+  const CLOUD_URL_KEY = "exam_firebase_url_v2";
+  const TAB_INSTANCE_ID = "tab_" + Math.random().toString(36).slice(2, 11);
+
   const channel = typeof BroadcastChannel !== "undefined"
-    ? new BroadcastChannel("proctordesk_live_channel_v1")
+    ? new BroadcastChannel("exam_proctor_live_channel_v2")
     : null;
+
+  function getTabId() {
+    return TAB_INSTANCE_ID;
+  }
 
   function getCloudUrl() {
     const saved = localStorage.getItem(CLOUD_URL_KEY) || window.EXAM_CONFIG.DEFAULT_FIREBASE_URL || "";
@@ -30,13 +36,31 @@ window.ProctorSync = (() => {
   function writeAllSessions(sessions) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
     if (channel) {
-      channel.postMessage({ type: "SYNC_UPDATE", timestamp: Date.now() });
+      channel.postMessage({
+        type: "SYNC_UPDATE",
+        senderTabId: TAB_INSTANCE_ID,
+        timestamp: Date.now()
+      });
+    }
+  }
+
+  function announceActiveExamTab(studentId) {
+    if (channel) {
+      channel.postMessage({
+        type: "ACTIVE_EXAM_TAB",
+        studentId,
+        senderTabId: TAB_INSTANCE_ID,
+        timestamp: Date.now()
+      });
     }
   }
 
   async function saveStudentSession(studentRecord) {
     const sessions = readAllSessions();
-    sessions[studentRecord.studentId] = studentRecord;
+    sessions[studentRecord.studentId] = {
+      ...studentRecord,
+      activeTabId: TAB_INSTANCE_ID
+    };
     writeAllSessions(sessions);
 
     const cloudUrl = getCloudUrl();
@@ -46,7 +70,7 @@ window.ProctorSync = (() => {
         await fetch(`${cloudUrl}/sessions/${safeKey}.json`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(studentRecord)
+          body: JSON.stringify(sessions[studentRecord.studentId])
         });
       } catch (_) {}
     }
@@ -69,7 +93,11 @@ window.ProctorSync = (() => {
   async function clearAllSessions() {
     localStorage.removeItem(STORAGE_KEY);
     if (channel) {
-      channel.postMessage({ type: "SYNC_UPDATE", timestamp: Date.now() });
+      channel.postMessage({
+        type: "SYNC_UPDATE",
+        senderTabId: TAB_INSTANCE_ID,
+        timestamp: Date.now()
+      });
     }
     const cloudUrl = getCloudUrl();
     if (cloudUrl) {
@@ -79,22 +107,37 @@ window.ProctorSync = (() => {
     }
   }
 
-  function subscribe(callback) {
+  function subscribe(onDataUpdate, onDuplicateTabDetected) {
     window.addEventListener("storage", (e) => {
-      if (e.key === STORAGE_KEY) callback();
+      if (e.key === STORAGE_KEY && typeof onDataUpdate === "function") {
+        onDataUpdate();
+      }
     });
+
     if (channel) {
-      channel.onmessage = () => callback();
+      channel.onmessage = (event) => {
+        const msg = event.data || {};
+        if (msg.type === "ACTIVE_EXAM_TAB" && msg.senderTabId !== TAB_INSTANCE_ID) {
+          if (typeof onDuplicateTabDetected === "function") {
+            onDuplicateTabDetected(msg);
+          }
+        }
+        if (typeof onDataUpdate === "function") {
+          onDataUpdate();
+        }
+      };
     }
   }
 
   return {
+    getTabId,
     getCloudUrl,
     setCloudUrl,
     readAllSessions,
     saveStudentSession,
     pullCloudSessions,
     clearAllSessions,
+    announceActiveExamTab,
     subscribe
   };
 })();
