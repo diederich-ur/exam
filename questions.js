@@ -1,26 +1,29 @@
-window.EXAM_CONFIG = {
+window.EXAM_CONFIG = Object.freeze({
   MAX_VIOLATIONS: 3,
   EXAM_DURATION_SECONDS: 60 * 60,
-  COOLDOWN_MS: 850,
+  COOLDOWN_MS: 900,
+  IDLE_TIMEOUT_SECONDS: 45,
+  HEARTBEAT_INTERVAL_MS: 3000,
+  HEARTBEAT_DRIFT_LIMIT_MS: 10000,
   // Optional: Paste a Firebase Realtime Database URL here before uploading to GitHub
-  // so separate student devices sync automatically without manual configuration.
+  // so separate student devices sync automatically without manual setup.
   DEFAULT_FIREBASE_URL: ""
-};
+});
 
-window.DEMO_ACCOUNTS = {
-  students: {
+window.DEMO_ACCOUNTS = Object.freeze({
+  students: Object.freeze({
     "2026-1041": "Alex Rivera",
     "2026-1042": "Bianca Morales",
     "2026-1043": "Carlos Mendoza",
     "2026-1044": "Denise Soriano"
-  },
-  professors: {
+  }),
+  professors: Object.freeze({
     "PROF-101": { pass: "proctor2026", name: "Prof. Nathaniel Reyes" },
     "PROF-102": { pass: "proctor2026", name: "Prof. Clarissa Lim" }
-  }
-};
+  })
+});
 
-window.EXAM_QUESTIONS = [
+window.EXAM_QUESTIONS = Object.freeze([
   { q: "Which HTTP status code indicates that the server refuses to authorize a valid request?", options: ["401 Unauthorized", "403 Forbidden", "404 Not Found", "502 Bad Gateway"], ans: 1 },
   { q: "What is the worst-case time complexity of searching in a balanced Binary Search Tree?", options: ["O(1)", "O(log n)", "O(n)", "O(n log n)"], ans: 1 },
   { q: "Which cryptographic property ensures that data has not been altered in transit?", options: ["Confidentiality", "Integrity", "Availability", "Non-repudiation"], ans: 1 },
@@ -71,4 +74,4 @@ window.EXAM_QUESTIONS = [
   { q: "What is the primary purpose of a firewall?", options: ["Increase internet bandwidth", "Filter incoming and outgoing network traffic based on rules", "Compress HTTP responses", "Assign domain names"], ans: 1 },
   { q: "Which HTTP status code indicates a resource was permanently moved to a new URL?", options: ["301", "302", "400", "500"], ans: 0 },
   { q: "Which principle states that users should only be given the minimum access necessary to perform their job?", options: ["Defense in Depth", "Principle of Least Privilege", "Security by Obscurity", "Zero Trust Routing"], ans: 1 }
-];
+]);
