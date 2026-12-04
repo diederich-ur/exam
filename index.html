@@ -1,2403 +1,391 @@
-
-Conversation with Gemini
 <!DOCTYPE html>
-
 <html lang="en">
-
 <head>
-
-<meta charset="UTF-8" />
-
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-
-<title>50-Item Proctored Examination</title>
-
-<style>
-
-:root {
-
---bg: #0b1120;
-
---surface: #131c31;
-
---surface-alt: #1e293b;
-
---text: #f8fafc;
-
---muted: #94a3b8;
-
---primary: #3b82f6;
-
---primary-hover: #2563eb;
-
---danger: #ef4444;
-
---danger-bg: rgba(239, 68, 68, 0.16);
-
---warning: #f59e0b;
-
---success: #10b981;
-
---border: #293548;
-
-}
-
-
-
-/* Completely disable all word/text selection across the entire exam */
-
-*, *::before, *::after {
-
-box-sizing: border-box;
-
-margin: 0;
-
-padding: 0;
-
--webkit-user-select: none !important;
-
--moz-user-select: none !important;
-
--ms-user-select: none !important;
-
-user-select: none !important;
-
--webkit-touch-callout: none !important;
-
-}
-
-
-
-html {
-
-scroll-behavior: smooth;
-
-overscroll-behavior: none;
-
-}
-
-
-
-body {
-
-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-
-background-color: var(--bg);
-
-color: var(--text);
-
-min-height: 100vh;
-
-display: flex;
-
-flex-direction: column;
-
-overflow-x: hidden;
-
-overscroll-behavior: none;
-
-touch-action: pan-y;
-
-}
-
-
-
-/* Sticky Top Proctoring Bar */
-
-header {
-
-position: sticky;
-
-top: 0;
-
-z-index: 100;
-
-background: var(--surface);
-
-border-bottom: 1px solid var(--border);
-
-padding: 12px 24px;
-
-display: flex;
-
-justify-content: space-between;
-
-align-items: center;
-
-flex-wrap: wrap;
-
-gap: 12px;
-
-box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
-
-}
-
-
-
-.exam-meta {
-
-display: flex;
-
-align-items: center;
-
-gap: 12px;
-
-}
-
-
-
-.live-dot {
-
-width: 10px;
-
-height: 10px;
-
-border-radius: 50%;
-
-background: var(--muted);
-
-}
-
-
-
-.live-dot.active {
-
-background: var(--success);
-
-box-shadow: 0 0 10px var(--success);
-
-}
-
-
-
-.exam-title {
-
-font-weight: 700;
-
-font-size: 1rem;
-
-}
-
-
-
-.exam-sub {
-
-font-size: 0.78rem;
-
-color: var(--muted);
-
-}
-
-
-
-/* 3 Visible Violation Indicators */
-
-.violation-bar {
-
-display: flex;
-
-align-items: center;
-
-gap: 8px;
-
-background: var(--bg);
-
-padding: 6px 14px;
-
-border-radius: 999px;
-
-border: 1px solid var(--border);
-
-}
-
-
-
-.violation-bar-label {
-
-font-size: 0.76rem;
-
-font-weight: 700;
-
-text-transform: uppercase;
-
-letter-spacing: 0.05em;
-
-color: var(--muted);
-
-margin-right: 4px;
-
-}
-
-
-
-.strike-slot {
-
-display: flex;
-
-align-items: center;
-
-gap: 6px;
-
-padding: 5px 11px;
-
-border-radius: 999px;
-
-font-size: 0.8rem;
-
-font-weight: 700;
-
-background: var(--surface-alt);
-
-color: var(--muted);
-
-border: 1px solid var(--border);
-
-transition: all 0.25s ease;
-
-}
-
-
-
-.strike-slot .dot {
-
-width: 8px;
-
-height: 8px;
-
-border-radius: 50%;
-
-background: #475569;
-
-}
-
-
-
-.strike-slot.triggered {
-
-background: var(--danger-bg);
-
-color: #fecaca;
-
-border-color: var(--danger);
-
-box-shadow: 0 0 12px rgba(239, 68, 68, 0.35);
-
-animation: shake 0.35s ease;
-
-}
-
-
-
-.strike-slot.triggered .dot {
-
-background: var(--danger);
-
-box-shadow: 0 0 6px var(--danger);
-
-}
-
-
-
-@keyframes shake {
-
-0%, 100% { transform: translateX(0); }
-
-25% { transform: translateX(-4px); }
-
-75% { transform: translateX(4px); }
-
-}
-
-
-
-.header-right {
-
-display: flex;
-
-align-items: center;
-
-gap: 10px;
-
-}
-
-
-
-.pill {
-
-padding: 6px 12px;
-
-border-radius: 8px;
-
-font-size: 0.85rem;
-
-font-weight: 600;
-
-background: var(--surface-alt);
-
-border: 1px solid var(--border);
-
-}
-
-
-
-.pill.timer {
-
-font-family: monospace;
-
-font-size: 0.95rem;
-
-color: #93c5fd;
-
-}
-
-
-
-.pill.timer.low {
-
-color: #fca5a5;
-
-border-color: var(--danger);
-
-background: var(--danger-bg);
-
-}
-
-
-
-/* Layout: Questions + Sidebar Navigator */
-
-.layout {
-
-max-width: 1180px;
-
-width: 100%;
-
-margin: 24px auto 60px;
-
-padding: 0 20px;
-
-display: grid;
-
-grid-template-columns: 1fr 270px;
-
-gap: 24px;
-
-align-items: start;
-
-}
-
-
-
-@media (max-width: 900px) {
-
-.layout {
-
-grid-template-columns: 1fr;
-
-}
-
-}
-
-
-
-.questions-column {
-
-display: flex;
-
-flex-direction: column;
-
-gap: 18px;
-
-}
-
-
-
-.question-card {
-
-background: var(--surface);
-
-border: 1px solid var(--border);
-
-border-radius: 12px;
-
-padding: 22px;
-
-scroll-margin-top: 90px;
-
-}
-
-
-
-.question-card.answered {
-
-border-color: rgba(59, 130, 246, 0.45);
-
-}
-
-
-
-.q-header {
-
-display: flex;
-
-justify-content: space-between;
-
-align-items: center;
-
-margin-bottom: 10px;
-
-font-size: 0.78rem;
-
-color: var(--muted);
-
-font-weight: 700;
-
-text-transform: uppercase;
-
-letter-spacing: 0.04em;
-
-}
-
-
-
-.q-text {
-
-font-size: 1.02rem;
-
-font-weight: 600;
-
-line-height: 1.55;
-
-margin-bottom: 16px;
-
-color: var(--text);
-
-}
-
-
-
-.options-list {
-
-display: flex;
-
-flex-direction: column;
-
-gap: 9px;
-
-}
-
-
-
-.option-label {
-
-display: flex;
-
-align-items: center;
-
-gap: 12px;
-
-padding: 12px 15px;
-
-background: var(--bg);
-
-border: 1px solid var(--border);
-
-border-radius: 8px;
-
-cursor: pointer;
-
-font-size: 0.94rem;
-
-transition: border-color 0.15s ease, background 0.15s ease;
-
-}
-
-
-
-.option-label:hover {
-
-border-color: var(--primary);
-
-background: rgba(59, 130, 246, 0.08);
-
-}
-
-
-
-.option-label input[type="radio"] {
-
-accent-color: var(--primary);
-
-width: 17px;
-
-height: 17px;
-
-cursor: pointer;
-
-flex-shrink: 0;
-
-}
-
-
-
-/* Sticky Question Navigator (1 - 50) */
-
-.navigator-card {
-
-position: sticky;
-
-top: 84px;
-
-background: var(--surface);
-
-border: 1px solid var(--border);
-
-border-radius: 12px;
-
-padding: 18px;
-
-}
-
-
-
-.nav-title {
-
-font-size: 0.85rem;
-
-font-weight: 700;
-
-text-transform: uppercase;
-
-letter-spacing: 0.04em;
-
-color: var(--muted);
-
-margin-bottom: 12px;
-
-}
-
-
-
-.nav-grid {
-
-display: grid;
-
-grid-template-columns: repeat(5, 1fr);
-
-gap: 6px;
-
-margin-bottom: 16px;
-
-}
-
-
-
-.nav-btn {
-
-background: var(--bg);
-
-color: var(--muted);
-
-border: 1px solid var(--border);
-
-border-radius: 6px;
-
-padding: 7px 0;
-
-font-size: 0.8rem;
-
-font-weight: 600;
-
-text-align: center;
-
-cursor: pointer;
-
-transition: all 0.15s ease;
-
-}
-
-
-
-.nav-btn:hover {
-
-border-color: var(--primary);
-
-color: var(--text);
-
-}
-
-
-
-.nav-btn.done {
-
-background: rgba(59, 130, 246, 0.22);
-
-border-color: var(--primary);
-
-color: #93c5fd;
-
-}
-
-
-
-.exam-footer {
-
-background: var(--surface);
-
-border: 1px solid var(--border);
-
-border-radius: 12px;
-
-padding: 20px 24px;
-
-display: flex;
-
-justify-content: space-between;
-
-align-items: center;
-
-flex-wrap: wrap;
-
-gap: 12px;
-
-}
-
-
-
-button.primary-btn, button.danger-btn {
-
-background: var(--primary);
-
-color: #fff;
-
-border: none;
-
-padding: 12px 22px;
-
-border-radius: 8px;
-
-font-size: 0.95rem;
-
-font-weight: 600;
-
-cursor: pointer;
-
-transition: background 0.15s ease;
-
-width: auto;
-
-}
-
-
-
-button.primary-btn:hover {
-
-background: var(--primary-hover);
-
-}
-
-
-
-button.danger-btn {
-
-background: var(--danger);
-
-}
-
-
-
-button.danger-btn:hover {
-
-background: #dc2626;
-
-}
-
-
-
-/* Fullscreen Overlays */
-
-.overlay {
-
-position: fixed;
-
-inset: 0;
-
-background: rgba(11, 17, 32, 0.97);
-
-backdrop-filter: blur(12px);
-
-display: flex;
-
-align-items: center;
-
-justify-content: center;
-
-padding: 20px;
-
-z-index: 9999;
-
-}
-
-
-
-.overlay.hidden {
-
-display: none !important;
-
-}
-
-
-
-.modal {
-
-background: var(--surface);
-
-border: 1px solid var(--border);
-
-border-radius: 14px;
-
-max-width: 530px;
-
-width: 100%;
-
-padding: 30px;
-
-text-align: center;
-
-box-shadow: 0 24px 48px rgba(0, 0, 0, 0.65);
-
-}
-
-
-
-.modal.wide {
-
-max-width: 680px;
-
-text-align: left;
-
-max-height: 90vh;
-
-overflow-y: auto;
-
-}
-
-
-
-.modal.alert {
-
-border-color: var(--danger);
-
-}
-
-
-
-.modal-icon {
-
-font-size: 2.6rem;
-
-margin-bottom: 12px;
-
-}
-
-
-
-.modal h1 {
-
-font-size: 1.35rem;
-
-margin-bottom: 10px;
-
-}
-
-
-
-.modal p {
-
-color: var(--muted);
-
-font-size: 0.93rem;
-
-line-height: 1.55;
-
-margin-bottom: 16px;
-
-}
-
-
-
-.rules-list {
-
-text-align: left;
-
-background: var(--bg);
-
-padding: 14px 18px;
-
-border-radius: 8px;
-
-margin-bottom: 22px;
-
-font-size: 0.86rem;
-
-color: var(--muted);
-
-line-height: 1.72;
-
-}
-
-
-
-.rules-list li {
-
-margin-left: 16px;
-
-}
-
-
-
-.status-banner {
-
-padding: 14px 16px;
-
-border-radius: 8px;
-
-font-weight: 700;
-
-margin-bottom: 18px;
-
-font-size: 0.95rem;
-
-}
-
-
-
-.status-banner.clean {
-
-background: rgba(16, 185, 129, 0.15);
-
-border: 1px solid var(--success);
-
-color: #6ee7b7;
-
-}
-
-
-
-.status-banner.auto-violation {
-
-background: var(--danger-bg);
-
-border: 1px solid var(--danger);
-
-color: #fca5a5;
-
-}
-
-
-
-.summary-grid {
-
-display: grid;
-
-grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-
-gap: 12px;
-
-margin-bottom: 20px;
-
-}
-
-
-
-.summary-box {
-
-background: var(--bg);
-
-border: 1px solid var(--border);
-
-padding: 12px;
-
-border-radius: 8px;
-
-}
-
-
-
-.summary-box .lbl {
-
-font-size: 0.74rem;
-
-color: var(--muted);
-
-text-transform: uppercase;
-
-}
-
-
-
-.summary-box .val {
-
-font-size: 1.05rem;
-
-font-weight: 700;
-
-margin-top: 4px;
-
-}
-
-
-
-.audit-list {
-
-list-style: none;
-
-display: flex;
-
-flex-direction: column;
-
-gap: 8px;
-
-margin-top: 10px;
-
-}
-
-
-
-.audit-item {
-
-background: var(--bg);
-
-border-left: 4px solid var(--danger);
-
-padding: 10px 12px;
-
-border-radius: 6px;
-
-font-size: 0.84rem;
-
-display: flex;
-
-justify-content: space-between;
-
-gap: 10px;
-
-}
-
-</style>
-
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Online Examination Portal — Proctored Assessment &amp; Faculty Monitor</title>
+  <link rel="stylesheet" href="styles.css" />
 </head>
-
 <body>
 
-
-
-<!-- Top Proctoring Header -->
-
-<header>
-
-<div class="exam-meta">
-
-<span id="liveDot" class="live-dot"></span>
-
-<div>
-
-<div class="exam-title">Comprehensive 50-Item Examination</div>
-
-<div id="fsStatusText" class="exam-sub">Strict Fullscreen &bull; Anti-Swipe &amp; Anti-Floating App Active</div>
-
-</div>
-
-</div>
-
-
-
-<!-- 3 Visible Violation Indicators -->
-
-<div class="violation-bar" aria-label="Violation Strikes">
-
-<span class="violation-bar-label">Violations:</span>
-
-<div id="strike1" class="strike-slot">
-
-<span class="dot"></span>
-
-<span>1</span>
-
-</div>
-
-<div id="strike2" class="strike-slot">
-
-<span class="dot"></span>
-
-<span>2</span>
-
-</div>
-
-<div id="strike3" class="strike-slot">
-
-<span class="dot"></span>
-
-<span>3 (Auto-Submit)</span>
-
-</div>
-
-</div>
-
-
-
-<div class="header-right">
-
-<span id="progressPill" class="pill">Answered: 0 / 50</span>
-
-<span id="timerPill" class="pill timer">60:00</span>
-
-</div>
-
-</header>
-
-
-
-<!-- Main Exam Layout -->
-
-<div class="layout">
-
-<main id="questionsColumn" class="questions-column"></main>
-
-
-
-<aside class="navigator-card">
-
-<div class="nav-title">Question Navigator (1–50)</div>
-
-<div id="navGrid" class="nav-grid"></div>
-
-<button id="sideSubmitBtn" class="primary-btn" style="width: 100%;">Submit Exam</button>
-
-</aside>
-
-</div>
-
-
-
-<!-- 1. Start Exam Gate -->
-
-<div id="startOverlay" class="overlay">
-
-<div class="modal">
-
-<div class="modal-icon">🎓</div>
-
-<h1>Proctored Exam Instructions</h1>
-
-<p>This 50-item exam runs in forced fullscreen mode. Maximum limit: <strong>3 violations</strong>.</p>
-
-<ul class="rules-list">
-
-<li>Exiting fullscreen mode (<code>Esc</code> / <code>F11</code>) triggers a violation.</li>
-
-<li>Pressing the browser <strong>Back</strong> button or edge-swiping triggers a violation.</li>
-
-<li>Swiping down to check <strong>notifications</strong> or control center triggers a violation.</li>
-
-<li>Opening <strong>floating apps</strong>, chat heads, or split-screen triggers a violation.</li>
-
-<li>Switching tabs/apps or pressing <strong>Volume</strong> buttons triggers a violation.</li>
-
-<li><strong>Word &amp; text selection, copy, and paste</strong> are completely disabled.</li>
-
-<li><strong>Reaching 3 violations automatically submits your exam.</strong></li>
-
-</ul>
-
-<button id="startExamBtn" class="primary-btn">Enter Fullscreen &amp; Start Exam</button>
-
-</div>
-
-</div>
-
-
-
-<!-- 2. Strike 1 & Strike 2 Warning Modal -->
-
-<div id="violationOverlay" class="overlay hidden">
-
-<div class="modal alert">
-
-<div class="modal-icon">⚠️</div>
-
-<h1 style="color: #fca5a5;">Exam Violation Recorded</h1>
-
-<p id="violationDetail">Unauthorized action detected.</p>
-
-<p id="strikeWarningText" style="font-weight: 700; color: var(--text);"></p>
-
-<button id="resumeExamBtn" class="danger-btn">Acknowledge &amp; Return to Fullscreen</button>
-
-</div>
-
-</div>
-
-
-
-<!-- 3. Final Exam Submitted Receipt -->
-
-<div id="submittedOverlay" class="overlay hidden">
-
-<div class="modal wide">
-
-<h1 id="submittedHeading">Exam Submitted</h1>
-
-<div id="submittedBanner" class="status-banner"></div>
-
-
-
-<div class="summary-grid">
-
-<div class="summary-box">
-
-<div class="lbl">Final Score</div>
-
-<div id="subScoreVal" class="val">0 / 50 (0%)</div>
-
-</div>
-
-<div class="summary-box">
-
-<div class="lbl">Answered</div>
-
-<div id="subAnsweredVal" class="val">0 / 50</div>
-
-</div>
-
-<div class="summary-box">
-
-<div class="lbl">Violations</div>
-
-<div id="subViolationsVal" class="val">0 / 3</div>
-
-</div>
-
-<div class="summary-box">
-
-<div class="lbl">Submitted At</div>
-
-<div id="subTimeVal" class="val">--:--:--</div>
-
-</div>
-
-</div>
-
-
-
-<h3 style="font-size: 0.95rem; margin-bottom: 6px;">Proctoring Violation Log</h3>
-
-<ul id="finalAuditList" class="audit-list"></ul>
-
-</div>
-
-</div>
-
-
-
-<script>
-
-(() => {
-
-const MAX_VIOLATIONS = 3;
-
-const EXAM_DURATION_SECONDS = 60 * 60;
-
-const COOLDOWN_MS = 850;
-
-
-
-// 50 Exam Questions
-
-const QUESTIONS = [
-
-{ q: "Which HTTP status code indicates that the server refuses to authorize a valid request?", options: ["401 Unauthorized", "403 Forbidden", "404 Not Found", "502 Bad Gateway"], ans: 1 },
-
-{ q: "What is the worst-case time complexity of searching in a balanced Binary Search Tree?", options: ["O(1)", "O(log n)", "O(n)", "O(n log n)"], ans: 1 },
-
-{ q: "Which cryptographic property ensures that data has not been altered in transit?", options: ["Confidentiality", "Integrity", "Availability", "Non-repudiation"], ans: 1 },
-
-{ q: "Which protocol translates human-readable domain names into IP addresses?", options: ["DHCP", "DNS", "ARP", "SNMP"], ans: 1 },
-
-{ q: "Which OSI layer is responsible for logical addressing and packet routing?", options: ["Data Link Layer", "Network Layer", "Transport Layer", "Session Layer"], ans: 1 },
-
-{ q: "Which data structure operates on a Last-In, First-Out (LIFO) principle?", options: ["Queue", "Stack", "Linked List", "Heap"], ans: 1 },
-
-{ q: "What is the default port number for HTTPS traffic?", options: ["21", "80", "443", "8080"], ans: 2 },
-
-{ q: "Which SQL command is used to remove all rows from a table without logging individual row deletions?", options: ["DELETE", "DROP", "TRUNCATE", "REMOVE"], ans: 2 },
-
-{ q: "In relational databases, what does ACID stand for?", options: ["Atomicity, Consistency, Isolation, Durability", "Access, Control, Integrity, Data", "Association, Commit, Index, Design", "Atomicity, Concurrency, Isolation, Dependency"], ans: 0 },
-
-{ q: "Which sorting algorithm has an average-case time complexity of O(n log n) and uses divide-and-conquer?", options: ["Bubble Sort", "Insertion Sort", "Merge Sort", "Selection Sort"], ans: 2 },
-
-{ q: "What does CPU stand for?", options: ["Central Processing Unit", "Computer Personal Unit", "Central Program Utility", "Control Processing Unit"], ans: 0 },
-
-{ q: "Which protocol provides connection-oriented, reliable data delivery?", options: ["UDP", "IP", "TCP", "ICMP"], ans: 2 },
-
-{ q: "What is the binary representation of the decimal number 25?", options: ["11001", "10101", "11010", "10011"], ans: 0 },
-
-{ q: "Which of the following is a volatile memory type?", options: ["SSD", "ROM", "RAM", "Flash Drive"], ans: 2 },
-
-{ q: "In Git, which command downloads changes from a remote repository without merging them?", options: ["git pull", "git fetch", "git clone", "git push"], ans: 1 },
-
-{ q: "Which HTML tag is used to define an unordered bulleted list?", options: ["<ol>", "<ul>", "<li>", "<dl>"], ans: 1 },
-
-{ q: "Which CSS property controls the space inside an element's border?", options: ["margin", "padding", "spacing", "gap"], ans: 1 },
-
-{ q: "What does JSON stand for?", options: ["Java Source Object Notation", "JavaScript Object Notation", "Java Standard Output Network", "Joined Syntax Object Name"], ans: 1 },
-
-{ q: "Which attack involves injecting malicious SQL statements into an entry field?", options: ["Cross-Site Scripting", "SQL Injection", "CSRF", "DDoS"], ans: 1 },
-
-{ q: "Which IPv4 address class supports up to 254 hosts per network by default?", options: ["Class A", "Class B", "Class C", "Class D"], ans: 2 },
-
-{ q: "What is the purpose of a subnet mask?", options: ["Encrypt network packets", "Separate network ID from host ID", "Assign MAC addresses", "Block unauthorized ports"], ans: 1 },
-
-{ q: "Which scheduling algorithm executes processes in the exact order they arrive?", options: ["Round Robin", "Shortest Job First", "First-Come, First-Served", "Priority Scheduling"], ans: 2 },
-
-{ q: "What condition occurs when two or more processes wait indefinitely for resources held by each other?", options: ["Starvation", "Deadlock", "Thrashing", "Race Condition"], ans: 1 },
-
-{ q: "Which Linux command displays the current working directory?", options: ["ls", "cd", "pwd", "dir"], ans: 2 },
-
-{ q: "Which asymmetric encryption algorithm is widely used for secure key exchange and digital signatures?", options: ["AES", "DES", "RSA", "Blowfish"], ans: 2 },
-
-{ q: "What is the size of an IPv6 address in bits?", options: ["32 bits", "64 bits", "128 bits", "256 bits"], ans: 2 },
-
-{ q: "Which data structure uses key-value pairs for O(1) average lookup time?", options: ["Binary Tree", "Hash Table", "Doubly Linked List", "Queue"], ans: 1 },
-
-{ q: "In object-oriented programming, what allows a subclass to provide a specific implementation of a parent method?", options: ["Encapsulation", "Polymorphism / Overriding", "Abstraction", "Instantiation"], ans: 1 },
-
-{ q: "Which HTTP method is idempotent and typically used to replace an entire resource?", options: ["POST", "PATCH", "PUT", "CONNECT"], ans: 2 },
-
-{ q: "What does API stand for?", options: ["Application Programming Interface", "Automated Protocol Integration", "Applied Process Instruction", "Application Process Identifier"], ans: 0 },
-
-{ q: "Which device operates primarily at Layer 2 of the OSI model using MAC addresses?", options: ["Router", "Switch", "Hub", "Repeater"], ans: 1 },
-
-{ q: "Which cryptographic function produces a fixed-length digest from arbitrary-length input?", options: ["Symmetric Cipher", "Hash Function", "Public Key", "Block Cipher"], ans: 1 },
-
-{ q: "What is the hexadecimal equivalent of binary 1111?", options: ["E", "F", "10", "D"], ans: 1 },
-
-{ q: "Which command-line tool tests network reachability using ICMP Echo Request packets?", options: ["traceroute", "netstat", "ping", "nslookup"], ans: 2 },
-
-{ q: "In databases, what is a foreign key?", options: ["A primary key encrypted for security", "A field linking to the primary key of another table", "An index on text columns", "A duplicate unique key"], ans: 1 },
-
-{ q: "Which normal form eliminates partial dependencies on a composite primary key?", options: ["1NF", "2NF", "3NF", "BCNF"], ans: 1 },
-
-{ q: "Which protocol automatically assigns IP addresses to devices on a network?", options: ["DNS", "DHCP", "FTP", "SMTP"], ans: 1 },
-
-{ q: "What is the main role of an operating system kernel?", options: ["Render web pages", "Manage hardware resources and system calls", "Compile high-level code", "Store user documents"], ans: 1 },
-
-{ q: "Which JavaScript keyword declares a block-scoped variable that cannot be reassigned?", options: ["var", "let", "const", "static"], ans: 2 },
-
-{ q: "What does XSS stand for in web security?", options: ["Cross-Site Scripting", "External Server Security", "XML Style Sheet", "Cross-System Sync"], ans: 0 },
-
-{ q: "Which traversal visits the left subtree, root node, and then right subtree in a BST?", options: ["Pre-order", "In-order", "Post-order", "Level-order"], ans: 1 },
-
-{ q: "What is 2^10 equal to?", options: ["512", "1000", "1024", "2048"], ans: 2 },
-
-{ q: "Which protocol is used primarily for sending outgoing email between servers?", options: ["POP3", "IMAP", "SMTP", "SNMP"], ans: 2 },
-
-{ q: "What does RAID 1 provide for storage drives?", options: ["Striping without parity", "Disk mirroring for redundancy", "Double capacity pooling", "Cache acceleration only"], ans: 1 },
-
-{ q: "Which logic gate outputs 1 only when both inputs are 1?", options: ["OR", "XOR", "AND", "NAND"], ans: 2 },
-
-{ q: "In Big-O notation, which complexity grows the fastest as input size n increases?", options: ["O(n log n)", "O(n^2)", "O(2^n)", "O(n^3)"], ans: 2 },
-
-{ q: "Which file permission value in Linux grants read, write, and execute to the owner only?", options: ["700", "755", "644", "777"], ans: 0 },
-
-{ q: "What is the primary purpose of a firewall?", options: ["Increase internet bandwidth", "Filter incoming and outgoing network traffic based on rules", "Compress HTTP responses", "Assign domain names"], ans: 1 },
-
-{ q: "Which HTTP status code indicates a resource was permanently moved to a new URL?", options: ["301", "302", "400", "500"], ans: 0 },
-
-{ q: "Which principle states that users should only be given the minimum access necessary to perform their job?", options: ["Defense in Depth", "Principle of Least Privilege", "Security by Obscurity", "Zero Trust Routing"], ans: 1 }
-
-];
-
-
-
-let examActive = false;
-
-let examSubmitted = false;
-
-let fullscreenWasEntered = false;
-
-let graceUntil = 0;
-
-let baselineWidth = window.innerWidth;
-
-let baselineHeight = window.innerHeight;
-
-let violations = [];
-
-let lastViolationAt = 0;
-
-let remainingSeconds = EXAM_DURATION_SECONDS;
-
-let timerInterval = null;
-
-const userAnswers = new Array(QUESTIONS.length).fill(null);
-
-
-
-// Touch / Gesture Tracking State
-
-let touchStartX = 0;
-
-let touchStartY = 0;
-
-let touchInProgress = false;
-
-
-
-// DOM Elements
-
-const questionsColumn = document.getElementById("questionsColumn");
-
-const navGrid = document.getElementById("navGrid");
-
-const startOverlay = document.getElementById("startOverlay");
-
-const violationOverlay = document.getElementById("violationOverlay");
-
-const submittedOverlay = document.getElementById("submittedOverlay");
-
-const violationDetail = document.getElementById("violationDetail");
-
-const strikeWarningText = document.getElementById("strikeWarningText");
-
-const liveDot = document.getElementById("liveDot");
-
-const timerPill = document.getElementById("timerPill");
-
-const progressPill = document.getElementById("progressPill");
-
-const fsStatusText = document.getElementById("fsStatusText");
-
-
-
-const strikeSlots = [
-
-document.getElementById("strike1"),
-
-document.getElementById("strike2"),
-
-document.getElementById("strike3")
-
-];
-
-
-
-// --- Render All 50 Questions & Navigator Buttons ---
-
-function renderExam() {
-
-const qFrag = document.createDocumentFragment();
-
-const navFrag = document.createDocumentFragment();
-
-
-
-QUESTIONS.forEach((item, idx) => {
-
-const qNum = idx + 1;
-
-
-
-const card = document.createElement("section");
-
-card.className = "question-card";
-
-card.id = `question-${qNum}`;
-
-
-
-const header = document.createElement("div");
-
-header.className = "q-header";
-
-header.innerHTML = `<span>Question ${qNum} of ${QUESTIONS.length}</span><span>1 Point</span>`;
-
-
-
-const qText = document.createElement("div");
-
-qText.className = "q-text";
-
-qText.textContent = `${qNum}. ${item.q}`;
-
-
-
-const optsList = document.createElement("div");
-
-optsList.className = "options-list";
-
-
-
-item.options.forEach((optText, optIdx) => {
-
-const label = document.createElement("label");
-
-label.className = "option-label";
-
-
-
-const radio = document.createElement("input");
-
-radio.type = "radio";
-
-radio.name = `q_${idx}`;
-
-radio.value = String(optIdx);
-
-
-
-radio.addEventListener("change", () => {
-
-userAnswers[idx] = optIdx;
-
-card.classList.add("answered");
-
-document.getElementById(`nav-btn-${qNum}`).classList.add("done");
-
-updateProgress();
-
-});
-
-
-
-const span = document.createElement("span");
-
-span.textContent = optText;
-
-
-
-label.appendChild(radio);
-
-label.appendChild(span);
-
-optsList.appendChild(label);
-
-});
-
-
-
-card.appendChild(header);
-
-card.appendChild(qText);
-
-card.appendChild(optsList);
-
-qFrag.appendChild(card);
-
-
-
-const navBtn = document.createElement("button");
-
-navBtn.type = "button";
-
-navBtn.className = "nav-btn";
-
-navBtn.id = `nav-btn-${qNum}`;
-
-navBtn.textContent = String(qNum);
-
-navBtn.addEventListener("click", () => {
-
-card.scrollIntoView({ behavior: "smooth", block: "start" });
-
-});
-
-navFrag.appendChild(navBtn);
-
-});
-
-
-
-const footer = document.createElement("div");
-
-footer.className = "exam-footer";
-
-footer.innerHTML = `
-
-<span style="font-size: 0.88rem; color: var(--muted);">
-
-Reaching <strong>3 violations</strong> will automatically submit your 50-item exam.
-
-</span>
-
-`;
-
-const bottomSubmitBtn = document.createElement("button");
-
-bottomSubmitBtn.type = "button";
-
-bottomSubmitBtn.className = "primary-btn";
-
-bottomSubmitBtn.textContent = "Submit 50-Item Exam";
-
-bottomSubmitBtn.addEventListener("click", () => submitExam("MANUAL"));
-
-footer.appendChild(bottomSubmitBtn);
-
-qFrag.appendChild(footer);
-
-
-
-questionsColumn.appendChild(qFrag);
-
-navGrid.appendChild(navFrag);
-
-}
-
-
-
-function updateProgress() {
-
-const answeredCount = userAnswers.filter((a) => a !== null).length;
-
-progressPill.textContent = `Answered: ${answeredCount} / ${QUESTIONS.length}`;
-
-}
-
-
-
-function syncViewportBaseline() {
-
-baselineWidth = window.innerWidth;
-
-baselineHeight = window.innerHeight;
-
-}
-
-
-
-// --- 1. Strictly Block Word / Text Selection ---
-
-document.addEventListener("selectstart", (e) => e.preventDefault());
-
-document.addEventListener("dragstart", (e) => e.preventDefault());
-
-document.addEventListener("contextmenu", (e) => e.preventDefault());
-
-
-
-document.addEventListener("selectionchange", () => {
-
-const sel = window.getSelection();
-
-if (sel && sel.toString().length > 0) {
-
-sel.removeAllRanges();
-
-}
-
-});
-
-
-
-["copy", "cut", "paste"].forEach((evt) => {
-
-document.addEventListener(evt, (e) => {
-
-if (!examActive || examSubmitted) return;
-
-e.preventDefault();
-
-recordViolation("Clipboard Blocked", `Attempted to ${evt} exam content.`);
-
-});
-
-});
-
-
-
-// --- 2. Fullscreen Helper ---
-
-function isFullscreen() {
-
-return Boolean(
-
-document.fullscreenElement ||
-
-document.webkitFullscreenElement ||
-
-document.mozFullScreenElement ||
-
-document.msFullscreenElement
-
-);
-
-}
-
-
-
-function requestSafeFullscreen() {
-
-graceUntil = Date.now() + 700;
-
-const el = document.documentElement;
-
-try {
-
-const req =
-
-el.requestFullscreen ||
-
-el.webkitRequestFullscreen ||
-
-el.mozRequestFullScreen ||
-
-el.msRequestFullscreen;
-
-
-
-if (req) {
-
-const promise = req.call(el);
-
-if (promise && typeof promise.then === "function") {
-
-promise
-
-.then(() => {
-
-fullscreenWasEntered = true;
-
-syncViewportBaseline();
-
-fsStatusText.textContent = "Fullscreen Active • Swipe & Floating Apps Locked";
-
-})
-
-.catch(() => {
-
-syncViewportBaseline();
-
-fsStatusText.textContent = "Proctored Mode Active • Swipe & Floating Apps Locked";
-
-});
-
-}
-
-}
-
-} catch (_) {
-
-syncViewportBaseline();
-
-fsStatusText.textContent = "Proctored Mode Active • Swipe & Floating Apps Locked";
-
-}
-
-}
-
-
-
-function handleFullscreenChange() {
-
-if (isFullscreen()) {
-
-fullscreenWasEntered = true;
-
-graceUntil = Date.now() + 500;
-
-syncViewportBaseline();
-
-return;
-
-}
-
-if (!examActive || examSubmitted) return;
-
-if (fullscreenWasEntered && Date.now() > graceUntil) {
-
-recordViolation("Exited Fullscreen", "Fullscreen mode was exited during the exam.");
-
-}
-
-}
-
-
-
-document.addEventListener("fullscreenchange", handleFullscreenChange);
-
-document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
-
-
-
-// --- 3. Back Button / History Trap ---
-
-function trapBackNavigation() {
-
-try {
-
-history.pushState({ examLocked: true }, "", window.location.href);
-
-} catch (_) {}
-
-}
-
-
-
-window.addEventListener("popstate", () => {
-
-if (!examActive || examSubmitted) return;
-
-trapBackNavigation();
-
-recordViolation("Back Navigation Attempted", "Browser Back button or back-swipe gesture triggered.");
-
-});
-
-
-
-// --- 4. Swipe Gestures (Notification Pull-Down & Floating App Edge Panels) ---
-
-document.addEventListener("touchstart", (e) => {
-
-if (!examActive || examSubmitted) return;
-
-if (!e.touches || e.touches.length === 0) return;
-
-
-
-touchInProgress = true;
-
-touchStartX = e.touches[0].clientX;
-
-touchStartY = e.touches[0].clientY;
-
-
-
-// 3+ finger gesture (used on mobile/tablets for floating windows, split-screen, or screenshots)
-
-if (e.touches.length >= 3) {
-
-recordViolation(
-
-"Multi-Finger System Gesture",
-
-"3+ finger gesture detected (floating window, split-screen, or screenshot shortcut)."
-
-);
-
-}
-
-}, { passive: true });
-
-
-
-document.addEventListener("touchmove", (e) => {
-
-if (!examActive || examSubmitted || !touchInProgress) return;
-
-if (!e.touches || e.touches.length === 0) return;
-
-
-
-const currentX = e.touches[0].clientX;
-
-const currentY = e.touches[0].clientY;
-
-const deltaX = currentX - touchStartX;
-
-const deltaY = currentY - touchStartY;
-
-
-
-// 1. Top-edge downward swipe -> Notification drawer / Control Center
-
-if (touchStartY <= 38 && deltaY > 24) {
-
-touchInProgress = false;
-
-recordViolation(
-
-"Notification Drawer Swipe",
-
-"Swiped down from the top screen edge to check notifications or quick settings."
-
-);
-
-return;
-
-}
-
-
-
-// 2. Left or Right edge inward swipe -> Floating App Sidebar / Edge Panel / Back Gesture
-
-const nearLeftEdge = touchStartX <= 26 && deltaX > 28;
-
-const nearRightEdge = touchStartX >= window.innerWidth - 26 && deltaX < -28;
-
-if (nearLeftEdge || nearRightEdge) {
-
-touchInProgress = false;
-
-recordViolation(
-
-"Edge Swipe / Floating App Sidebar",
-
-"Swiped from screen edge (floating app sidebar, edge panel, or system navigation)."
-
-);
-
-return;
-
-}
-
-
-
-// 3. Bottom-edge upward swipe -> App switcher / Floating dock
-
-if (touchStartY >= window.innerHeight - 28 && deltaY < -28) {
-
-touchInProgress = false;
-
-recordViolation(
-
-"Bottom Edge System Swipe",
-
-"Swiped up from bottom edge (app switcher, floating dock, or home gesture)."
-
-);
-
-}
-
-}, { passive: true });
-
-
-
-document.addEventListener("touchend", () => {
-
-touchInProgress = false;
-
-}, { passive: true });
-
-
-
-// Fires immediately when the OS steals a touch gesture (notification shade, floating app sidebar, app switcher)
-
-document.addEventListener("touchcancel", () => {
-
-if (!examActive || examSubmitted || !touchInProgress) return;
-
-touchInProgress = false;
-
-if (Date.now() > graceUntil) {
-
-recordViolation(
-
-"System Gesture / Notification Intercepted",
-
-"OS intercepted touch gesture (notification shade, floating app panel, or system swipe)."
-
-);
-
-}
-
-}, { passive: true });
-
-
-
-// --- 5. Floating Apps, Split-Screen Resize, Tab Switch & Focus Loss ---
-
-document.addEventListener("visibilitychange", () => {
-
-if (!examActive || examSubmitted) return;
-
-if (document.hidden) {
-
-recordViolation("Tab / App Switched", "Exam became hidden or user switched to another app.");
-
-}
-
-});
-
-
-
-// Triggers when user opens/taps a floating app (Messenger bubble, Pop-up View, Slide Over) or pulls down notifications
-
-window.addEventListener("blur", () => {
-
-if (!examActive || examSubmitted || Date.now() < graceUntil) return;
-
-setTimeout(() => {
-
-if (!document.hasFocus() && examActive && !examSubmitted && Date.now() > graceUntil) {
-
-recordViolation(
-
-"Floating App / Notification Focus Loss",
-
-"Exam window lost focus (floating app opened, notification checked, or window switched)."
-
-);
-
-}
-
-}, 80);
-
-});
-
-
-
-// Triggers when split-screen or a docked floating window shrinks the exam viewport
-
-window.addEventListener("resize", () => {
-
-if (!examActive || examSubmitted || Date.now() < graceUntil) return;
-
-const widthDiff = Math.abs(window.innerWidth - baselineWidth);
-
-const heightDiff = Math.abs(window.innerHeight - baselineHeight);
-
-
-
-if (widthDiff > 60 || heightDiff > 120) {
-
-syncViewportBaseline();
-
-recordViolation(
-
-"Split-Screen / Floating Window Detected",
-
-"Screen viewport resized unexpectedly (split-screen or floating window mode)."
-
-);
-
-}
-
-});
-
-
-
-// --- 6. Volume Buttons & Restricted Keys ---
-
-const VOLUME_KEYS = new Set([
-
-"AudioVolumeUp",
-
-"AudioVolumeDown",
-
-"AudioVolumeMute",
-
-"VolumeUp",
-
-"VolumeDown",
-
-"VolumeMute"
-
-]);
-
-
-
-const BLOCKED_KEYS = new Set([
-
-"Escape",
-
-"F11",
-
-"F12",
-
-"PrintScreen",
-
-"Meta",
-
-"OS",
-
-"ContextMenu"
-
-]);
-
-
-
-window.addEventListener("keydown", (e) => {
-
-if (!examActive || examSubmitted) return;
-
-
-
-if (
-
-VOLUME_KEYS.has(e.key) ||
-
-VOLUME_KEYS.has(e.code) ||
-
-[173, 174, 175].includes(e.keyCode)
-
-) {
-
-e.preventDefault();
-
-recordViolation("Volume Button Pressed", `Hardware/media volume key detected (${e.key || e.code}).`);
-
-return;
-
-}
-
-
-
-if (BLOCKED_KEYS.has(e.key) || BLOCKED_KEYS.has(e.code)) {
-
-e.preventDefault();
-
-recordViolation("Restricted Key Pressed", `Blocked system key pressed (${e.key}).`);
-
-return;
-
-}
-
-
-
-if ((e.ctrlKey || e.metaKey) && ["a", "c", "v", "x", "p", "s", "u", "f", "r", "w", "t", "n"].includes(e.key.toLowerCase())) {
-
-e.preventDefault();
-
-recordViolation("Restricted Shortcut", `Blocked shortcut (${e.ctrlKey ? "Ctrl" : "Cmd"}+${e.key.toUpperCase()}).`);
-
-return;
-
-}
-
-
-
-if ((e.ctrlKey || e.metaKey) && e.shiftKey && ["i", "j", "c"].includes(e.key.toLowerCase())) {
-
-e.preventDefault();
-
-recordViolation("DevTools Shortcut", "Attempted to open developer tools.");
-
-}
-
-}, { capture: true });
-
-
-
-window.addEventListener("keyup", (e) => {
-
-if (!examActive || examSubmitted) return;
-
-if (e.key === "PrintScreen" || e.code === "PrintScreen") {
-
-recordViolation("Screenshot Attempted", "PrintScreen key detected.");
-
-}
-
-}, { capture: true });
-
-
-
-// --- 7. Core Violation Engine (Auto-Submits at 3) ---
-
-function recordViolation(type, detail) {
-
-if (!examActive || examSubmitted) return;
-
-
-
-const now = Date.now();
-
-if (now - lastViolationAt < COOLDOWN_MS) return;
-
-lastViolationAt = now;
-
-
-
-const strikeNumber = violations.length + 1;
-
-const timestamp = new Date().toLocaleTimeString();
-
-violations.push({ strikeNumber, type, detail, timestamp });
-
-
-
-if (strikeSlots[strikeNumber - 1]) {
-
-strikeSlots[strikeNumber - 1].classList.add("triggered");
-
-}
-
-
-
-if (violations.length >= MAX_VIOLATIONS) {
-
-submitExam("AUTO_VIOLATION");
-
-return;
-
-}
-
-
-
-const remaining = MAX_VIOLATIONS - violations.length;
-
-violationDetail.textContent = `${type}: ${detail}`;
-
-strikeWarningText.textContent =
-
-remaining === 1
-
-? "Strike 2 of 3 — FINAL WARNING: 1 more violation will automatically submit your exam!"
-
-: `Strike ${violations.length} of ${MAX_VIOLATIONS} — ${remaining} warnings remaining before automatic submission.`;
-
-
-
-violationOverlay.classList.remove("hidden");
-
-}
-
-
-
-// --- 8. Submit & Auto-Grade 50-Item Exam ---
-
-function submitExam(reason) {
-
-if (examSubmitted) return;
-
-examSubmitted = true;
-
-examActive = false;
-
-clearInterval(timerInterval);
-
-liveDot.classList.remove("active");
-
-violationOverlay.classList.add("hidden");
-
-
-
-document.querySelectorAll("input, button").forEach((el) => {
-
-el.disabled = true;
-
-});
-
-
-
-if (isFullscreen() && document.exitFullscreen) {
-
-document.exitFullscreen().catch(() => {});
-
-}
-
-
-
-let correctCount = 0;
-
-let answeredCount = 0;
-
-QUESTIONS.forEach((item, idx) => {
-
-if (userAnswers[idx] !== null) {
-
-answeredCount++;
-
-if (userAnswers[idx] === item.ans) {
-
-correctCount++;
-
-}
-
-}
-
-});
-
-
-
-const percentage = Math.round((correctCount / QUESTIONS.length) * 100);
-
-const heading = document.getElementById("submittedHeading");
-
-const banner = document.getElementById("submittedBanner");
-
-
-
-if (reason === "AUTO_VIOLATION") {
-
-heading.textContent = "Exam Auto-Submitted (3 Violations Reached)";
-
-heading.style.color = "#fca5a5";
-
-banner.className = "status-banner auto-violation";
-
-banner.textContent =
-
-"Your 50-item exam was automatically terminated and submitted because you reached 3 proctoring violations.";
-
-} else if (reason === "TIME_EXPIRED") {
-
-heading.textContent = "Exam Auto-Submitted (Time Expired)";
-
-banner.className = "status-banner auto-violation";
-
-banner.textContent = "The 60-minute exam timer expired and your answers were automatically submitted.";
-
-} else {
-
-heading.textContent = "Exam Submitted Successfully";
-
-heading.style.color = "#6ee7b7";
-
-banner.className = "status-banner clean";
-
-banner.textContent = "Your 50-item exam responses have been graded and recorded.";
-
-}
-
-
-
-document.getElementById("subScoreVal").textContent = `${correctCount} / ${QUESTIONS.length} (${percentage}%)`;
-
-document.getElementById("subAnsweredVal").textContent = `${answeredCount} / ${QUESTIONS.length}`;
-
-document.getElementById("subViolationsVal").textContent = `${violations.length} / ${MAX_VIOLATIONS}`;
-
-document.getElementById("subTimeVal").textContent = new Date().toLocaleTimeString();
-
-
-
-const finalAuditList = document.getElementById("finalAuditList");
-
-finalAuditList.innerHTML = "";
-
-if (violations.length === 0) {
-
-finalAuditList.innerHTML = `<li style="color: var(--muted); font-size: 0.88rem;">No violations recorded during this exam.</li>`;
-
-} else {
-
-violations.forEach((v) => {
-
-const li = document.createElement("li");
-
-li.className = "audit-item";
-
-li.innerHTML = `
-
-<div>
-
-<strong>Strike ${v.strikeNumber}: ${v.type}</strong>
-
-<div style="color: var(--muted); font-size: 0.8rem;">${v.detail}</div>
-
-</div>
-
-<span style="font-family: monospace; color: var(--muted); white-space: nowrap;">${v.timestamp}</span>
-
-`;
-
-finalAuditList.appendChild(li);
-
-});
-
-}
-
-
-
-submittedOverlay.classList.remove("hidden");
-
-}
-
-
-
-// --- 9. Event Listeners ---
-
-document.getElementById("startExamBtn").addEventListener("click", () => {
-
-requestSafeFullscreen();
-
-trapBackNavigation();
-
-syncViewportBaseline();
-
-examActive = true;
-
-startOverlay.classList.add("hidden");
-
-liveDot.classList.add("active");
-
-
-
-timerInterval = setInterval(() => {
-
-remainingSeconds--;
-
-const mins = String(Math.floor(remainingSeconds / 60)).padStart(2, "0");
-
-const secs = String(remainingSeconds % 60).padStart(2, "0");
-
-timerPill.textContent = `${mins}:${secs}`;
-
-
-
-if (remainingSeconds <= 60) {
-
-timerPill.classList.add("low");
-
-}
-
-if (remainingSeconds <= 0) {
-
-submitExam("TIME_EXPIRED");
-
-}
-
-}, 1000);
-
-});
-
-
-
-document.getElementById("resumeExamBtn").addEventListener("click", () => {
-
-requestSafeFullscreen();
-
-trapBackNavigation();
-
-syncViewportBaseline();
-
-violationOverlay.classList.add("hidden");
-
-});
-
-
-
-document.getElementById("sideSubmitBtn").addEventListener("click", () => {
-
-submitExam("MANUAL");
-
-});
-
-
-
-window.addEventListener("beforeunload", (e) => {
-
-if (examActive && !examSubmitted) {
-
-e.preventDefault();
-
-e.returnValue = "";
-
-}
-
-});
-
-
-
-renderExam();
-
-})();
-
-</script>
-
+  <!-- =====================================================================
+       VIEW 1: STUDENT & PROFESSOR LOGIN
+  ===================================================================== -->
+  <section id="loginView" class="login-wrapper">
+    <div class="brand-header">
+      <div class="brand-badge" aria-hidden="true">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M12 2L3 6v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V6l-9-4z"/>
+          <path d="M9 12l2 2 4-4"/>
+        </svg>
+      </div>
+      <h1 class="brand-title">Online Examination Portal</h1>
+      <p class="brand-subtitle">Proctored Assessment System &middot; Live Faculty Monitoring</p>
+    </div>
+
+    <div class="login-card">
+      <div class="role-tabs" role="tablist">
+        <button type="button" id="tabStudent" class="role-tab active" role="tab" aria-selected="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
+            <path d="M6 12v5c3 3 9 3 12 0v-5"/>
+          </svg>
+          <span>Student</span>
+        </button>
+        <button type="button" id="tabProfessor" class="role-tab" role="tab" aria-selected="false">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="3" width="20" height="14" rx="2"/>
+            <line x1="8" y1="21" x2="16" y2="21"/>
+            <line x1="12" y1="17" x2="12" y2="21"/>
+          </svg>
+          <span>Professor</span>
+        </button>
+      </div>
+
+      <form id="loginForm" class="login-body" autocomplete="off">
+        <div class="login-helper-row">
+          <button type="button" id="helpToggleBtn" class="help-toggle">
+            <span id="helpArrow">&#9654;</span>
+            <span>Demo credentials</span>
+          </button>
+          <button type="button" id="quickFillBtn" class="quick-fill-btn">Auto-fill demo</button>
+        </div>
+
+        <div id="helpBox" class="help-box hidden">
+          <div id="studentHelpText">
+            <strong>Student Login:</strong> Enter your Full Name, Student ID (e.g., <code>2026-1041</code> or any ID), and any password to enter the 50-item proctored exam.
+          </div>
+          <div id="professorHelpText" class="hidden">
+            <strong>Professor Login:</strong> Enter Faculty ID <code>PROF-101</code> and password <code>proctor2026</code> to open the live monitoring dashboard.
+          </div>
+        </div>
+
+        <div id="studentNameGroup" class="form-group">
+          <label class="form-label" for="studentNameInput">Student Full Name</label>
+          <input id="studentNameInput" class="form-input" type="text" placeholder="e.g. Alex Rivera" />
+        </div>
+
+        <div class="form-group">
+          <label id="idFieldLabel" class="form-label" for="userIdInput">Student ID</label>
+          <input id="userIdInput" class="form-input" type="text" placeholder="e.g. 2026-1041" required />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="passwordInput">Password</label>
+          <div class="input-wrap">
+            <input id="passwordInput" class="form-input" type="password" placeholder="Enter password" required />
+            <button type="button" id="togglePwdBtn" class="eye-btn" aria-label="Show or hide password">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                <circle cx="12" cy="12" r="3"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="loginError" class="login-error hidden"></div>
+
+        <button type="submit" id="loginSubmitBtn" class="signin-btn">Sign In to Exam</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       VIEW 2: STUDENT 50-ITEM PROCTORED EXAMINATION
+  ===================================================================== -->
+  <section id="studentExamView" class="hidden">
+    <header class="app-header">
+      <div class="exam-meta">
+        <span id="liveDot" class="live-dot"></span>
+        <div>
+          <div class="exam-title">Comprehensive 50-Item Examination</div>
+          <div id="studentStatusSub" class="exam-sub">18-Point Proctoring &amp; Integrity Shield Active</div>
+        </div>
+      </div>
+
+      <!-- 3 Visible Violation Indicators -->
+      <div class="violation-bar" aria-label="Violation Strikes">
+        <span class="violation-bar-label">Violations:</span>
+        <div id="strike1" class="strike-slot">
+          <span class="dot"></span>
+          <span>1</span>
+        </div>
+        <div id="strike2" class="strike-slot">
+          <span class="dot"></span>
+          <span>2</span>
+        </div>
+        <div id="strike3" class="strike-slot">
+          <span class="dot"></span>
+          <span>3 (Auto-Submit)</span>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <span id="heartbeatPill" class="pill hb-pill">Heartbeat: Ready</span>
+        <span id="progressPill" class="pill">Answered: 0 / 50</span>
+        <span id="timerPill" class="pill timer">60:00</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <main id="questionsColumn" class="questions-column"></main>
+
+      <aside class="navigator-card">
+        <div class="nav-title">Question Navigator (1&ndash;50)</div>
+        <div id="navGrid" class="nav-grid"></div>
+        <button id="sideSubmitBtn" type="button" class="primary-btn full-width">Submit Exam</button>
+      </aside>
+    </div>
+
+    <!-- 1. Start Exam Gate -->
+    <div id="startOverlay" class="overlay">
+      <div class="modal wide-rules">
+        <div class="modal-icon">&#127891;</div>
+        <h2>Proctored Exam Security Rules</h2>
+        <p id="welcomeExamineeText">This 50-item exam runs in forced fullscreen mode. Maximum limit: <strong>3 violations</strong>.</p>
+        <ul class="rules-list two-col-rules">
+          <li><strong>Tab &amp; App Switching</strong> or minimizing the browser window.</li>
+          <li><strong>Window Focus Loss</strong> or moving the <strong>mouse cursor outside</strong> the exam window.</li>
+          <li><strong>Text Selection / Highlighting</strong>, copying, cutting, pasting, or dragging content.</li>
+          <li><strong>Right-Clicking</strong> or opening the browser context menu.</li>
+          <li><strong>Mobile Notification Swipes</strong>, edge gestures, or multi-finger touch interruptions.</li>
+          <li><strong>Exiting Fullscreen</strong> or breaking pointer lock.</li>
+          <li><strong>Window Resizing</strong>, split-screen mode, or opening <strong>Developer Tools</strong>.</li>
+          <li><strong>Multiple Monitors</strong> / extended displays or <strong>duplicate exam tabs</strong>.</li>
+          <li><strong>Screen Rotation</strong> on mobile devices.</li>
+          <li><strong>Printing</strong> or restricted keys (Screenshot, F12, Ctrl+C/V/P, <strong>Volume buttons</strong>).</li>
+          <li><strong>Connecting / Disconnecting Audio or Media Devices</strong> (headphones, Bluetooth, mic, camera).</li>
+          <li><strong>Browser Back / Refresh</strong>, <strong>prolonged inactivity</strong>, missed heartbeats, or <strong>script tampering</strong>.</li>
+        </ul>
+        <div class="modal-actions">
+          <button id="cancelStartBtn" type="button" class="ghost-btn">Back to Login</button>
+          <button id="startExamBtn" type="button" class="primary-btn">Enter Fullscreen &amp; Start Exam</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Strike 1 & Strike 2 Warning Modal -->
+    <div id="violationOverlay" class="overlay hidden">
+      <div class="modal alert">
+        <div class="modal-icon">&#9888;&#65039;</div>
+        <h2 class="danger-heading">Exam Violation Recorded</h2>
+        <p id="violationDetail">Unauthorized action detected.</p>
+        <p id="strikeWarningText" class="strike-warning-copy"></p>
+        <button id="resumeExamBtn" type="button" class="danger-btn">Acknowledge &amp; Return to Fullscreen</button>
+      </div>
+    </div>
+
+    <!-- 3. Final Exam Submitted Receipt -->
+    <div id="submittedOverlay" class="overlay hidden">
+      <div class="modal wide">
+        <h2 id="submittedHeading">Exam Submitted</h2>
+        <div id="submittedBanner" class="status-banner"></div>
+
+        <div class="summary-grid">
+          <div class="summary-box">
+            <div class="lbl">Final Score</div>
+            <div id="subScoreVal" class="val">0 / 50 (0%)</div>
+          </div>
+          <div class="summary-box">
+            <div class="lbl">Answered</div>
+            <div id="subAnsweredVal" class="val">0 / 50</div>
+          </div>
+          <div class="summary-box">
+            <div class="lbl">Violations</div>
+            <div id="subViolationsVal" class="val">0 / 3</div>
+          </div>
+          <div class="summary-box">
+            <div class="lbl">Submitted At</div>
+            <div id="subTimeVal" class="val">--:--:--</div>
+          </div>
+        </div>
+
+        <h3 class="section-subhead">Proctoring Violation Log</h3>
+        <ul id="finalAuditList" class="audit-list"></ul>
+
+        <div class="modal-footer-right">
+          <button id="studentExitBtn" type="button" class="primary-btn">Return to Login</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       VIEW 3: PROFESSOR LIVE PROCTORING DASHBOARD
+  ===================================================================== -->
+  <section id="professorView" class="hidden">
+    <header class="app-header">
+      <div class="exam-meta">
+        <span class="live-dot active"></span>
+        <div>
+          <div class="exam-title">Faculty Live Proctoring &amp; Exam Dashboard</div>
+          <div id="profHeaderSub" class="exam-sub">Real-Time Student Answers, Heartbeats &amp; Violation Tracking</div>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <span id="syncStatusPill" class="pill sync-pill">&#9679; Live Browser Sync</span>
+        <button id="cloudSetupBtn" type="button" class="ghost-btn">GitHub Cloud Sync</button>
+        <button id="simulateStudentBtn" type="button" class="ghost-btn">+ Simulate Live Student</button>
+        <button id="profLogoutBtn" type="button" class="danger-btn">Sign Out</button>
+      </div>
+    </header>
+
+    <div class="prof-container">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Total Examinees</div>
+          <div id="kpiStudents" class="kpi-value">0</div>
+          <div id="kpiStudentsSub" class="kpi-sub">0 currently active</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Average Live Score</div>
+          <div id="kpiAvgScore" class="kpi-value">0%</div>
+          <div id="kpiAvgSub" class="kpi-sub">Updated as students answer</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Total Violations</div>
+          <div id="kpiViolations" class="kpi-value warning-text">0</div>
+          <div id="kpiViolationsSub" class="kpi-sub">Across all active sessions</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Auto-Submitted (3/3)</div>
+          <div id="kpiFlagged" class="kpi-value danger-text">0</div>
+          <div id="kpiFlaggedSub" class="kpi-sub">Terminated by proctor</div>
+        </div>
+      </div>
+
+      <div class="dash-toolbar">
+        <div class="dash-tabs">
+          <button type="button" class="dash-tab active" data-tab="roster">Live Student Monitor</button>
+          <button type="button" class="dash-tab" data-tab="violations">Live Violation Feed</button>
+          <button type="button" class="dash-tab" data-tab="answerkey">50-Item Answer Key</button>
+        </div>
+
+        <div class="dash-filters">
+          <input id="profSearchInput" class="search-input" type="text" placeholder="Search Student ID or Name..." />
+          <select id="profStatusFilter" class="search-input">
+            <option value="ALL">All Statuses</option>
+            <option value="IN_PROGRESS">Answering Live</option>
+            <option value="HAS_VIOLATIONS">Has Violations (&ge;1)</option>
+            <option value="SUBMITTED">Submitted / Auto-Submitted</option>
+          </select>
+          <button id="clearRecordsBtn" type="button" class="ghost-btn danger-text">Clear All</button>
+        </div>
+      </div>
+
+      <!-- TAB 1: Live Student Roster Table -->
+      <div id="tabPanelRoster" class="table-card">
+        <table class="roster-table">
+          <thead>
+            <tr>
+              <th>Student</th>
+              <th>Status &amp; Heartbeat</th>
+              <th>Currently Answering</th>
+              <th>Progress</th>
+              <th>Live Score</th>
+              <th>Violation Strikes</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="rosterTableBody">
+            <tr>
+              <td colspan="7" class="empty-table-cell">
+                No students active yet. Open this page in another tab and sign in as a <strong>Student</strong>, or click <strong>+ Simulate Live Student</strong>.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- TAB 2: Global Violation Feed -->
+      <div id="tabPanelViolations" class="table-card padded-card hidden">
+        <h3 class="panel-heading">Real-Time Violation Stream (All Students)</h3>
+        <ul id="globalViolationFeed" class="audit-list">
+          <li class="muted-note">No violations recorded yet.</li>
+        </ul>
+      </div>
+
+      <!-- TAB 3: Official 50-Item Answer Key -->
+      <div id="tabPanelAnswerKey" class="table-card padded-card hidden">
+        <h3 class="panel-heading">Comprehensive 50-Item Exam &mdash; Official Answer Key</h3>
+        <div id="answerKeyList" class="live-qa-list tall-list"></div>
+      </div>
+    </div>
+
+    <!-- Live Student Exam Inspector Modal -->
+    <div id="inspectorModal" class="overlay hidden">
+      <div class="modal wide">
+        <div class="inspector-top">
+          <div>
+            <h2 id="inspStudentTitle">Student Live Exam View</h2>
+            <div id="inspStudentMeta" class="exam-sub">ID: -- &bull; Last Synced: --</div>
+          </div>
+          <div class="inspector-actions">
+            <button id="inspForceSubmitBtn" type="button" class="danger-btn">Force Submit</button>
+            <button id="closeInspectorBtn" type="button" class="ghost-btn">Close</button>
+          </div>
+        </div>
+
+        <div class="summary-grid">
+          <div class="summary-box">
+            <div class="lbl">Currently Viewing</div>
+            <div id="inspCurrentQ" class="val warning-text">Question #1</div>
+          </div>
+          <div class="summary-box">
+            <div class="lbl">Live Score</div>
+            <div id="inspScore" class="val">0 / 50 (0%)</div>
+          </div>
+          <div class="summary-box">
+            <div class="lbl">Answered</div>
+            <div id="inspAnswered" class="val">0 / 50</div>
+          </div>
+          <div class="summary-box">
+            <div class="lbl">Violations</div>
+            <div id="inspViolations" class="val">0 / 3</div>
+          </div>
+        </div>
+
+        <div class="matrix-legend">
+          Live Answer Grid (1&ndash;50): <span class="legend-green">Green = Correct</span> &middot; <span class="legend-red">Red = Wrong</span> &middot; <span class="legend-gold">Gold Border = Active Question</span>
+        </div>
+        <div id="inspectorMatrix" class="inspector-matrix"></div>
+
+        <div class="inspector-split">
+          <div>
+            <h4 class="section-subhead">Live Question &amp; Answer Choices</h4>
+            <div id="inspQaList" class="live-qa-list"></div>
+          </div>
+          <div>
+            <h4 class="section-subhead">Student Violation Audit Log</h4>
+            <ul id="inspViolationList" class="audit-list scrollable-audit"></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Optional Firebase Realtime Database URL Modal for Multi-Device GitHub Pages Sync -->
+    <div id="cloudModal" class="overlay hidden">
+      <div class="modal left-modal">
+        <h2>Cross-Device Live Sync (GitHub Pages)</h2>
+        <p>
+          Same-browser tabs sync automatically. To watch students taking the exam on <strong>separate phones or laptops</strong> on GitHub Pages, paste a free <strong>Firebase Realtime Database URL</strong>:
+        </p>
+        <div class="form-group">
+          <label class="form-label" for="firebaseUrlInput">Firebase Realtime Database URL</label>
+          <input id="firebaseUrlInput" class="form-input" type="url" placeholder="https://your-project-default-rtdb.firebaseio.com" />
+        </div>
+        <div class="modal-footer-right">
+          <button id="closeCloudModalBtn" type="button" class="ghost-btn">Cancel</button>
+          <button id="saveCloudUrlBtn" type="button" class="primary-btn">Save &amp; Connect</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Separated JavaScript Modules -->
+  <script src="questions.js"></script>
+  <script src="sync.js"></script>
+  <script src="app.js"></script>
 </body>
-
 </html>
