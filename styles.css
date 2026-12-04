@@ -23,7 +23,7 @@
   padding: 0;
 }
 
-/* Strictly disable all text selection ONLY while a student is actively taking the exam */
+/* Strictly disable all text selection while a student exam is active */
 body.exam-locked,
 body.exam-locked *,
 body.exam-locked *::before,
@@ -72,7 +72,7 @@ body.exam-locked {
 }
 
 /* =====================================================================
-   1. ROLE-BASED LOGIN SCREEN
+   1. LOGIN SCREEN
 ===================================================================== */
 .login-wrapper {
   min-height: 100vh;
@@ -161,6 +161,13 @@ body.exam-locked {
   padding: 22px 24px 26px;
 }
 
+.login-helper-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
 .help-toggle {
   background: none;
   border: none;
@@ -171,7 +178,21 @@ body.exam-locked {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 14px;
+}
+
+.quick-fill-btn {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  color: #93c5fd;
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.quick-fill-btn:hover {
+  border-color: var(--primary);
 }
 
 .help-box {
@@ -280,7 +301,7 @@ body.exam-locked {
 }
 
 /* =====================================================================
-   2. STICKY PROCTORING BAR & SHARED BUTTONS
+   2. STICKY PROCTORING HEADER & BUTTONS
 ===================================================================== */
 header.app-header {
   position: sticky;
@@ -395,10 +416,15 @@ header.app-header {
 .pill {
   padding: 6px 12px;
   border-radius: 8px;
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   font-weight: 600;
   background: var(--surface-alt);
   border: 1px solid var(--border);
+}
+
+.hb-pill {
+  color: #6ee7b7;
+  font-size: 0.8rem;
 }
 
 .pill.timer {
@@ -977,6 +1003,12 @@ button.ghost-btn:hover {
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.65);
 }
 
+.modal.wide-rules {
+  max-width: 740px;
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
 .modal.wide {
   max-width: 780px;
   text-align: left;
@@ -993,7 +1025,7 @@ button.ghost-btn:hover {
 }
 
 .modal-icon {
-  font-size: 2.5rem;
+  font-size: 2.4rem;
   margin-bottom: 10px;
 }
 
@@ -1024,9 +1056,21 @@ button.ghost-btn:hover {
   padding: 14px 18px;
   border-radius: 8px;
   margin-bottom: 20px;
-  font-size: 0.85rem;
+  font-size: 0.83rem;
   color: var(--muted);
-  line-height: 1.72;
+  line-height: 1.62;
+}
+
+.two-col-rules {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 20px;
+}
+
+@media (max-width: 680px) {
+  .two-col-rules {
+    grid-template-columns: 1fr;
+  }
 }
 
 .rules-list li {
