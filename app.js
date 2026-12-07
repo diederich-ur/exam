@@ -12,62 +12,78 @@
   const Sync = window.ProctorSync;
 
   // =====================================================================
-  // 1. ROLE-BASED LOGIN & NAVIGATION
+  // 1. ROLE-BASED LOGIN (STUDENT, PROFESSOR, MIS ADMIN)
   // =====================================================================
   const loginView = document.getElementById("loginView");
   const studentExamView = document.getElementById("studentExamView");
   const professorView = document.getElementById("professorView");
+  const adminView = document.getElementById("adminView");
 
   const tabStudent = document.getElementById("tabStudent");
   const tabProfessor = document.getElementById("tabProfessor");
+  const tabAdmin = document.getElementById("tabAdmin");
   const studentNameGroup = document.getElementById("studentNameGroup");
   const studentNameInput = document.getElementById("studentNameInput");
   const idFieldLabel = document.getElementById("idFieldLabel");
   const userIdInput = document.getElementById("userIdInput");
   const passwordInput = document.getElementById("passwordInput");
+  const roomCodeInput = document.getElementById("roomCodeInput");
   const loginSubmitBtn = document.getElementById("loginSubmitBtn");
   const loginError = document.getElementById("loginError");
   const helpToggleBtn = document.getElementById("helpToggleBtn");
   const helpBox = document.getElementById("helpBox");
   const helpArrow = document.getElementById("helpArrow");
 
+  roomCodeInput.value = Sync.getRoomCode();
+
   let selectedRole = "student";
   let currentStudent = null;
   let currentProfessor = null;
+  let currentAdmin = null;
 
   function setRoleTab(role) {
     selectedRole = role;
     loginError.classList.add("hidden");
 
+    [tabStudent, tabProfessor, tabAdmin].forEach((tab) => {
+      tab.classList.remove("active");
+      tab.setAttribute("aria-selected", "false");
+    });
+
+    document.getElementById("studentHelpText").classList.add("hidden");
+    document.getElementById("professorHelpText").classList.add("hidden");
+    document.getElementById("adminHelpText").classList.add("hidden");
+
     if (role === "student") {
       tabStudent.classList.add("active");
       tabStudent.setAttribute("aria-selected", "true");
-      tabProfessor.classList.remove("active");
-      tabProfessor.setAttribute("aria-selected", "false");
-
       studentNameGroup.classList.remove("hidden");
       idFieldLabel.textContent = "Student ID";
       userIdInput.placeholder = "e.g. 2026-1041";
       loginSubmitBtn.textContent = "Sign In to Exam";
       document.getElementById("studentHelpText").classList.remove("hidden");
-      document.getElementById("professorHelpText").classList.add("hidden");
-    } else {
+    } else if (role === "professor") {
       tabProfessor.classList.add("active");
       tabProfessor.setAttribute("aria-selected", "true");
-      tabStudent.classList.remove("active");
-      tabStudent.setAttribute("aria-selected", "false");
-
       studentNameGroup.classList.add("hidden");
       idFieldLabel.textContent = "Professor ID";
       userIdInput.placeholder = "e.g. PROF-101";
       loginSubmitBtn.textContent = "Open Faculty Dashboard";
-      document.getElementById("studentHelpText").classList.add("hidden");
       document.getElementById("professorHelpText").classList.remove("hidden");
+    } else {
+      tabAdmin.classList.add("active");
+      tabAdmin.setAttribute("aria-selected", "true");
+      studentNameGroup.classList.add("hidden");
+      idFieldLabel.textContent = "MIS Admin ID";
+      userIdInput.placeholder = "e.g. ADMIN-01";
+      loginSubmitBtn.textContent = "Open MIS Command Center";
+      document.getElementById("adminHelpText").classList.remove("hidden");
     }
   }
 
   tabStudent.addEventListener("click", () => setRoleTab("student"));
   tabProfessor.addEventListener("click", () => setRoleTab("professor"));
+  tabAdmin.addEventListener("click", () => setRoleTab("admin"));
 
   helpToggleBtn.addEventListener("click", () => {
     const isHidden = helpBox.classList.toggle("hidden");
@@ -80,9 +96,12 @@
       studentNameInput.value = "Alex Rivera";
       userIdInput.value = "2026-1041";
       passwordInput.value = "student123";
-    } else {
+    } else if (selectedRole === "professor") {
       userIdInput.value = "PROF-101";
       passwordInput.value = "proctor2026";
+    } else {
+      userIdInput.value = "ADMIN-01";
+      passwordInput.value = "misadmin2026";
     }
   });
 
@@ -96,6 +115,8 @@
 
     const rawId = userIdInput.value.trim();
     const pwd = passwordInput.value.trim();
+    const room = Sync.setRoomCode(roomCodeInput.value);
+    roomCodeInput.value = room;
 
     if (!rawId || !pwd) {
       loginError.textContent = "Please enter both your ID and password.";
@@ -114,14 +135,9 @@
 
       currentStudent = { studentId: upperId, studentName: resolvedName };
       launchStudentExamView();
-    } else {
+    } else if (selectedRole === "professor") {
       const profRecord = window.DEMO_ACCOUNTS.professors[upperId];
-      if (profRecord && profRecord.pass !== pwd) {
-        loginError.textContent = "Incorrect password. Click 'Demo credentials' or 'Auto-fill demo' above.";
-        loginError.classList.remove("hidden");
-        return;
-      }
-      if (!profRecord && pwd !== "proctor2026") {
+      if ((profRecord && profRecord.pass !== pwd) || (!profRecord && pwd !== "proctor2026")) {
         loginError.textContent = "Invalid Professor ID or password. Use PROF-101 / proctor2026.";
         loginError.classList.remove("hidden");
         return;
@@ -132,11 +148,225 @@
         profName: profRecord ? profRecord.name : `Professor (${upperId})`
       };
       launchProfessorDashboard();
+    } else {
+      const adminRecord = window.DEMO_ACCOUNTS.admins[upperId];
+      if ((adminRecord && adminRecord.pass !== pwd) || (!adminRecord && pwd !== "misadmin2026")) {
+        loginError.textContent = "Invalid MIS Admin ID or password. Use ADMIN-01 / misadmin2026.";
+        loginError.classList.remove("hidden");
+        return;
+      }
+
+      currentAdmin = {
+        adminId: upperId,
+        adminName: adminRecord ? adminRecord.name : `MIS Admin (${upperId})`
+      };
+      launchAdminDashboard();
     }
   });
 
   // =====================================================================
-  // 2. STUDENT 50-ITEM PROCTORED EXAMINATION & 18-RULE ENGINE
+  // 2. MIS DEVICE TELEMETRY & EXTENSION / DOM INJECTION SCANNER
+  // =====================================================================
+  let deviceTelemetry = {};
+  let detectedExtensions = [];
+  let activityLog = [];
+  let domObserver = null;
+  const knownExtensionSignatures = new Set();
+
+  function detectBrowserAndOS() {
+    const ua = navigator.userAgent || "";
+    let os = "Unknown OS";
+    if (/Android/i.test(ua)) os = "Android";
+    else if (/iPhone|iPad|iPod/i.test(ua)) os = "iOS / iPadOS";
+    else if (/Windows NT/i.test(ua)) os = "Windows";
+    else if (/Mac OS X/i.test(ua)) os = "macOS";
+    else if (/Linux/i.test(ua)) os = "Linux";
+
+    let browser = "Browser";
+    if (/Edg\//i.test(ua)) browser = "Microsoft Edge";
+    else if (/OPR\//i.test(ua) || /Opera/i.test(ua)) browser = "Opera";
+    else if (/Chrome\//i.test(ua) && !/Edg\//i.test(ua)) browser = "Google Chrome";
+    else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browser = "Apple Safari";
+    else if (/Firefox\//i.test(ua)) browser = "Mozilla Firefox";
+
+    const isMobile = /Mobi|Android|iPhone|iPad/i.test(ua) || (navigator.maxTouchPoints || 0) > 1;
+    return {
+      deviceType: isMobile ? "Mobile / Tablet" : "Desktop / Laptop",
+      os,
+      browser,
+      userAgent: ua.slice(0, 140)
+    };
+  }
+
+  async function collectDeviceTelemetry() {
+    const info = detectBrowserAndOS();
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+
+    let mediaSummary = "Permission pending";
+    try {
+      if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const mics = devices.filter((d) => d.kind === "audioinput").length;
+        const cams = devices.filter((d) => d.kind === "videoinput").length;
+        const speakers = devices.filter((d) => d.kind === "audiooutput").length;
+        mediaSummary = `${cams} Cam, ${mics} Mic, ${speakers} Audio Out`;
+      }
+    } catch (_) {
+      mediaSummary = "Restricted by browser";
+    }
+
+    deviceTelemetry = {
+      ...info,
+      screenRes: `${window.screen.width}x${window.screen.height}`,
+      viewportRes: `${window.innerWidth}x${window.innerHeight}`,
+      multiMonitor: Boolean(window.screen && window.screen.isExtended),
+      cpuCores: navigator.hardwareConcurrency || "N/A",
+      deviceMemory: navigator.deviceMemory ? `${navigator.deviceMemory} GB` : "N/A",
+      touchPoints: navigator.maxTouchPoints || 0,
+      language: navigator.language || "en",
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+      online: navigator.onLine,
+      networkType: conn ? `${conn.effectiveType || "unknown"} (${conn.downlink || "?"} Mbps)` : (navigator.onLine ? "Online" : "Offline"),
+      mediaDevices: mediaSummary
+    };
+  }
+
+  function logStudentActivity(category, action, detail) {
+    if (!currentStudent) return;
+    activityLog.push({
+      category, // "INFO" | "ANSWER" | "EXTENSION" | "VIOLATION"
+      action,
+      detail,
+      timestamp: new Date().toLocaleTimeString(),
+      epoch: Date.now()
+    });
+    if (activityLog.length > 150) {
+      activityLog = activityLog.slice(-150);
+    }
+  }
+
+  function identifyExtensionHeuristic(signature) {
+    const s = signature.toLowerCase();
+    if (s.includes("grammarly")) return "Grammarly Writing Assistant";
+    if (s.includes("chatgpt") || s.includes("openai") || s.includes("claude") || s.includes("copilot") || s.includes("monica") || s.includes("sider") || s.includes("merlin")) {
+      return "AI Assistant / LLM Sidebar Extension";
+    }
+    if (s.includes("quillbot")) return "QuillBot Paraphrasing Extension";
+    if (s.includes("translate") || s.includes("deepl")) return "Page Translator Extension";
+    if (s.includes("darkreader") || s.includes("dark-reader")) return "Dark Reader Theme Injector";
+    if (s.includes("lastpass") || s.includes("bitwarden") || s.includes("1password")) return "Password Manager Overlay";
+    if (s.includes("honey") || s.includes("adblock") || s.includes("ublock")) return "Ad-Blocker / Shopping Add-on";
+    if (s.includes("chrome-extension://")) return "Chrome Browser Extension Injection";
+    if (s.includes("moz-extension://")) return "Firefox Add-on Injection";
+    return "Third-Party Extension / DOM Injector";
+  }
+
+  function recordExtensionFinding(source, evidence, triggerStrike) {
+    const key = `${source}:${evidence}`.slice(0, 120);
+    if (knownExtensionSignatures.has(key)) return;
+    knownExtensionSignatures.add(key);
+
+    const suspectedName = identifyExtensionHeuristic(`${source} ${evidence}`);
+    const entry = {
+      suspectedName,
+      source,
+      evidence: evidence.slice(0, 160),
+      timestamp: new Date().toLocaleTimeString()
+    };
+
+    detectedExtensions.push(entry);
+    logStudentActivity("EXTENSION", `Extension Detected: ${suspectedName}`, `${source} — ${entry.evidence}`);
+
+    if (triggerStrike && examActive && !examSubmitted) {
+      recordViolation(
+        "Browser Extension / Script Injection",
+        `${suspectedName} modified the exam page (${entry.evidence}).`
+      );
+    } else {
+      broadcastStudentProgress();
+    }
+  }
+
+  function scanEnvironmentForExtensions(triggerStrikeOnNew) {
+    // 1. Scan injected <script>, <link>, <iframe>, and custom elements outside our 3 app scripts
+    const allowedScripts = new Set(["questions.js", "sync.js", "app.js"]);
+    document.querySelectorAll("script[src]").forEach((sc) => {
+      const src = sc.getAttribute("src") || "";
+      if (!allowedScripts.has(src)) {
+        recordExtensionFinding("Injected <script>", src, triggerStrikeOnNew);
+      }
+    });
+
+    // 2. Scan DOM elements & attributes for extension protocols or known extension markers
+    const suspiciousSelectors = [
+      "[data-grammarly-shadow-root]",
+      "grammarly-desktop-integration",
+      "[id*='grammarly']",
+      "[id*='chatgpt']",
+      "[id*='monica']",
+      "[id*='sider']",
+      "[id*='quillbot']",
+      "[class*='darkreader']",
+      "iframe[src^='chrome-extension://']",
+      "iframe[src^='moz-extension://']",
+      "link[href^='chrome-extension://']",
+      "link[href^='moz-extension://']"
+    ];
+
+    suspiciousSelectors.forEach((sel) => {
+      try {
+        const found = document.querySelector(sel);
+        if (found) {
+          recordExtensionFinding("Extension DOM Element", `${found.tagName.toLowerCase()} (${sel})`, triggerStrikeOnNew);
+        }
+      } catch (_) {}
+    });
+
+    // 3. Check if standard browser APIs were hooked/wrapped by an extension
+    try {
+      if (Function.prototype.toString.call(window.fetch).indexOf("[native code]") === -1) {
+        recordExtensionFinding("API Hook Detected", "window.fetch overridden by injected script", triggerStrikeOnNew);
+      }
+    } catch (_) {}
+  }
+
+  function startDomMutationWatcher() {
+    if (domObserver) domObserver.disconnect();
+    domObserver = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        m.addedNodes.forEach((node) => {
+          if (node.nodeType !== 1) return;
+          const tag = (node.tagName || "").toLowerCase();
+          const id = node.id || "";
+          const cls = typeof node.className === "string" ? node.className : "";
+          const src = node.getAttribute ? (node.getAttribute("src") || node.getAttribute("href") || "") : "";
+
+          // Ignore our own exam UI nodes inside questionsColumn / navGrid
+          if (node.closest && (node.closest("#questionsColumn") || node.closest("#navGrid"))) return;
+
+          const isExtensionProtocol = src.startsWith("chrome-extension://") || src.startsWith("moz-extension://");
+          const isCustomOverlayTag = tag.includes("-") && !["app-header"].includes(tag);
+          const isInjectedScriptOrFrame = (tag === "script" || tag === "iframe") && !["questions.js", "sync.js", "app.js"].includes(src);
+
+          if (isExtensionProtocol || isCustomOverlayTag || isInjectedScriptOrFrame) {
+            recordExtensionFinding(
+              "Live DOM Injection",
+              `<${tag}${id ? " id=" + id : ""}${cls ? " class=" + cls.slice(0, 40) : ""}> ${src}`,
+              true
+            );
+          }
+        });
+      }
+    });
+
+    domObserver.observe(document.documentElement, {
+      childList: true,
+      subtree: true
+    });
+  }
+
+  // =====================================================================
+  // 3. STUDENT 50-ITEM PROCTORED EXAMINATION & 18-RULE ENGINE
   // =====================================================================
   let examActive = false;
   let examSubmitted = false;
@@ -186,9 +416,11 @@
     if (timerInterval) clearInterval(timerInterval);
     if (heartbeatInterval) clearInterval(heartbeatInterval);
     if (integrityInterval) clearInterval(integrityInterval);
+    if (domObserver) domObserver.disconnect();
     timerInterval = null;
     heartbeatInterval = null;
     integrityInterval = null;
+    domObserver = null;
   }
 
   function calculateStudentStats() {
@@ -219,6 +451,9 @@
       }
     }
 
+    deviceTelemetry.viewportRes = `${window.innerWidth}x${window.innerHeight}`;
+    deviceTelemetry.online = navigator.onLine;
+
     Sync.saveStudentSession({
       studentId: currentStudent.studentId,
       studentName: currentStudent.studentName,
@@ -229,6 +464,9 @@
       correctCount,
       percentage,
       violations: [...violations],
+      detectedExtensions: [...detectedExtensions],
+      activityLog: [...activityLog],
+      deviceTelemetry: { ...deviceTelemetry },
       remainingSeconds,
       heartbeatHealthy,
       lastHeartbeatAt: Date.now(),
@@ -278,12 +516,22 @@
         radio.value = String(optIdx);
 
         radio.addEventListener("change", () => {
+          const prevAns = userAnswers[idx];
           userAnswers[idx] = optIdx;
           currentQuestionNum = qNum;
           lastActivityAt = Date.now();
           card.classList.add("answered");
           const navBtn = document.getElementById(`nav-btn-${qNum}`);
           if (navBtn) navBtn.classList.add("done");
+
+          const choiceLetter = String.fromCharCode(65 + optIdx);
+          const isCorrect = optIdx === item.ans;
+          logStudentActivity(
+            "ANSWER",
+            prevAns === null ? `Answered Q${qNum} (${choiceLetter})` : `Changed Q${qNum} to ${choiceLetter}`,
+            `${optText} [${isCorrect ? "Correct" : "Incorrect"}]`
+          );
+
           updateProgressPill();
           broadcastStudentProgress();
         });
@@ -309,6 +557,7 @@
       navBtn.addEventListener("click", () => {
         currentQuestionNum = qNum;
         lastActivityAt = Date.now();
+        logStudentActivity("INFO", `Navigated to Q${qNum}`, `Jumped via question navigator`);
         broadcastStudentProgress();
         card.scrollIntoView({ behavior: "smooth", block: "start" });
       });
@@ -346,9 +595,10 @@
     lastIsPortrait = window.innerHeight >= window.innerWidth;
   }
 
-  function launchStudentExamView() {
+  async function launchStudentExamView() {
     loginView.classList.add("hidden");
     professorView.classList.add("hidden");
+    adminView.classList.add("hidden");
     studentExamView.classList.remove("hidden");
 
     stopExamBackgroundTimers();
@@ -359,6 +609,9 @@
     multiMonitorReported = false;
     graceUntil = 0;
     violations = [];
+    detectedExtensions = [];
+    activityLog = [];
+    knownExtensionSignatures.clear();
     lastViolationAt = 0;
     remainingSeconds = EXAM_DURATION_SECONDS;
     currentQuestionNum = 1;
@@ -382,18 +635,24 @@
     startOverlay.classList.remove("hidden");
     document.body.classList.remove("exam-locked");
 
-    studentStatusSub.textContent = `${currentStudent.studentName} (${currentStudent.studentId}) • 18-Point Proctoring Shield Active`;
+    studentStatusSub.textContent = `${currentStudent.studentName} (${currentStudent.studentId}) • Room ${Sync.getRoomCode()}`;
     document.getElementById("welcomeExamineeText").innerHTML =
-      `Examinee: <strong>${currentStudent.studentName}</strong> (<code>${currentStudent.studentId}</code>). This 50-item exam runs in forced fullscreen mode. Maximum limit: <strong>3 violations</strong>.`;
+      `Examinee: <strong>${currentStudent.studentName}</strong> (<code>${currentStudent.studentId}</code>) &bull; Room: <code>${Sync.getRoomCode()}</code>. Maximum limit: <strong>3 violations</strong>.`;
 
     renderExamQuestions();
+    await collectDeviceTelemetry();
+    scanEnvironmentForExtensions(false);
+    logStudentActivity(
+      "INFO",
+      "Examinee Signed In",
+      `${deviceTelemetry.deviceType} • ${deviceTelemetry.os} • ${deviceTelemetry.browser} (${deviceTelemetry.screenRes})`
+    );
     broadcastStudentProgress("WAITING");
   }
 
   // =====================================================================
   // ALL 18 PROCTORING VIOLATION DETECTORS
   // =====================================================================
-
   ["mousemove", "mousedown", "keydown", "scroll", "touchstart", "click"].forEach((evt) => {
     document.addEventListener(evt, () => {
       if (examActive && !examSubmitted) {
@@ -646,6 +905,7 @@
 
     if (isExtended || offPrimaryScreen) {
       multiMonitorReported = true;
+      deviceTelemetry.multiMonitor = true;
       recordViolation(
         "Multiple Monitors / Extended Display",
         "Secondary monitor or extended display configuration detected."
@@ -728,6 +988,7 @@
   if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === "function") {
     navigator.mediaDevices.addEventListener("devicechange", () => {
       if (!examActive || examSubmitted) return;
+      collectDeviceTelemetry();
       recordViolation(
         "Audio / Media Device Changed",
         "External audio, Bluetooth headset, microphone, or camera was connected or disconnected."
@@ -797,10 +1058,12 @@
     }, HEARTBEAT_INTERVAL_MS);
   }
 
-  // 18. Script Tampering & Browser Integrity Checks
+  // 18. Script Tampering, Extensions & Browser Integrity Checks
   function startIntegrityGuard() {
     integrityInterval = setInterval(() => {
       if (!examActive || examSubmitted) return;
+
+      scanEnvironmentForExtensions(true);
 
       if (navigator.webdriver === true) {
         recordViolation("Browser Integrity Failure", "Automated browser environment (WebDriver) detected.");
@@ -851,6 +1114,7 @@
     const strikeNumber = violations.length + 1;
     const timestamp = new Date().toLocaleTimeString();
     violations.push({ strikeNumber, type, detail, timestamp });
+    logStudentActivity("VIOLATION", `Strike ${strikeNumber}: ${type}`, detail);
 
     if (strikeSlots[strikeNumber - 1]) {
       strikeSlots[strikeNumber - 1].classList.add("triggered");
@@ -858,7 +1122,6 @@
 
     broadcastStudentProgress();
 
-    // Auto-submit immediately on 3rd violation
     if (violations.length >= MAX_VIOLATIONS) {
       submitExam("AUTO_VIOLATION");
       return;
@@ -877,16 +1140,15 @@
   function submitExam(reason) {
     if (examSubmitted) return;
 
-    // 1. Lock exam state and broadcast immediately so Professor sees submission right away
     examSubmitted = true;
     examActive = false;
     document.body.classList.remove("exam-locked");
     stopExamBackgroundTimers();
 
     const finalReason = reason || "MANUAL";
+    logStudentActivity("INFO", `Exam Submitted (${finalReason})`, `Final violations: ${violations.length}/${MAX_VIOLATIONS}`);
     broadcastStudentProgress(finalReason);
 
-    // 2. Update header & hide warning modal safely
     if (liveDot) liveDot.classList.remove("active");
     if (heartbeatPill) heartbeatPill.textContent = "Heartbeat: Submitted";
     if (violationOverlay) violationOverlay.classList.add("hidden");
@@ -895,7 +1157,6 @@
       el.disabled = true;
     });
 
-    // 3. Populate and display the Student Submission Receipt Modal BEFORE exiting fullscreen
     const { correctCount, answeredCount, percentage } = calculateStudentStats();
     const heading = document.getElementById("submittedHeading");
     const banner = document.getElementById("submittedBanner");
@@ -907,11 +1168,11 @@
         banner.className = "status-banner auto-violation";
         banner.textContent =
           "Your 50-item exam was automatically terminated and submitted because you reached 3 proctoring violations.";
-      } else if (finalReason === "FORCED_BY_PROFESSOR") {
-        heading.textContent = "Exam Submitted by Professor";
+      } else if (finalReason === "FORCED_BY_PROFESSOR" || finalReason === "FORCED_BY_ADMIN") {
+        heading.textContent = "Exam Submitted by Proctor / MIS Admin";
         heading.style.color = "#fcd34d";
         banner.className = "status-banner auto-violation";
-        banner.textContent = "Your exam session was closed and submitted by your Professor.";
+        banner.textContent = "Your exam session was closed and submitted by an authorized Proctor or MIS Administrator.";
       } else if (finalReason === "TIME_EXPIRED") {
         heading.textContent = "Exam Auto-Submitted (Time Expired)";
         heading.style.color = "#fca5a5";
@@ -960,12 +1221,34 @@
       submittedOverlay.classList.remove("hidden");
     }
 
-    // 4. Exit fullscreen safely after modal is already visible
     try {
       if (isFullscreen() && document.exitFullscreen) {
         document.exitFullscreen().catch(() => {});
       }
     } catch (_) {}
+  }
+
+  function resumeUnlockedExamFromAdmin(updatedRecord) {
+    violations = Array.isArray(updatedRecord.violations) ? updatedRecord.violations : [];
+    examSubmitted = false;
+    examActive = true;
+    document.body.classList.add("exam-locked");
+    submittedOverlay.classList.add("hidden");
+    violationOverlay.classList.add("hidden");
+    liveDot.classList.add("active");
+
+    strikeSlots.forEach((slot, i) => {
+      if (slot) slot.classList.toggle("triggered", i < violations.length);
+    });
+
+    document.querySelectorAll("#studentExamView input, #sideSubmitBtn, #questionsColumn button").forEach((el) => {
+      el.disabled = false;
+    });
+
+    logStudentActivity("INFO", "Session Unlocked by MIS Admin", "Strikes reset and exam resumed");
+    startDomMutationWatcher();
+    startHeartbeatAndIdleMonitor();
+    startIntegrityGuard();
   }
 
   document.getElementById("startExamBtn").addEventListener("click", () => {
@@ -978,10 +1261,13 @@
     startOverlay.classList.add("hidden");
     liveDot.classList.add("active");
 
+    logStudentActivity("INFO", "Exam Started (Fullscreen Active)", "18-point proctoring & MIS DOM scanner armed");
     if (currentStudent) {
       Sync.announceActiveExamTab(currentStudent.studentId);
     }
     broadcastStudentProgress("IN_PROGRESS");
+    startDomMutationWatcher();
+    scanEnvironmentForExtensions(true);
     checkMultiMonitorDisplay();
     startHeartbeatAndIdleMonitor();
     startIntegrityGuard();
@@ -1023,28 +1309,72 @@
   });
 
   // =====================================================================
-  // 3. PROFESSOR LIVE PROCTORING DASHBOARD
+  // 4. SHARED STATUS & SYNC HELPERS FOR PROFESSOR & MIS ADMIN
   // =====================================================================
-  let profPollTimer = null;
+  let monitorPollTimer = null;
   let inspectedStudentId = null;
+  let misSelectedStudentId = null;
 
+  function refreshAllSyncPills() {
+    const label = Sync.getCloudUrl()
+      ? `&#9679; Firebase + Room ${Sync.getRoomCode()}`
+      : `&#9679; Cross-Device Room: ${Sync.getRoomCode()}`;
+
+    ["profSyncPill", "adminSyncPill"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = label;
+    });
+  }
+
+  function getStatusBadgeHtml(student) {
+    if (student.status === "AUTO_VIOLATION") {
+      return `<span class="badge flagged">Auto-Submitted (3/3)</span>`;
+    }
+    if (student.status === "FORCED_BY_PROFESSOR" || student.status === "FORCED_BY_ADMIN") {
+      return `<span class="badge flagged">Force-Submitted</span>`;
+    }
+    if (student.status === "TIME_EXPIRED") {
+      return `<span class="badge warn">Submitted (Time Out)</span>`;
+    }
+    if (student.status === "SUBMITTED" || student.status === "MANUAL") {
+      return `<span class="badge clean">&#10003; Submitted</span>`;
+    }
+    const hbAge = Date.now() - (student.lastHeartbeatAt || student.updatedAt || Date.now());
+    const hbTag = hbAge > 12000
+      ? `<div style="font-size:0.72rem;color:#fca5a5;margin-top:4px;">&#9888; Heartbeat Stale (${Math.round(hbAge / 1000)}s)</div>`
+      : `<div style="font-size:0.72rem;color:#6ee7b7;margin-top:4px;">&#9679; Live Heartbeat</div>`;
+
+    if (student.violations && student.violations.length > 0) {
+      return `<span class="badge warn">In Progress (${student.violations.length}/3)</span>${hbTag}`;
+    }
+    if (student.status === "WAITING") {
+      return `<span class="badge">Reading Rules</span>${hbTag}`;
+    }
+    return `<span class="badge live">&#9679; Answering Live</span>${hbTag}`;
+  }
+
+  function startMonitorPolling() {
+    if (monitorPollTimer) clearInterval(monitorPollTimer);
+    Sync.pullCloudSessions().then(() => {
+      renderProfessorDashboard();
+      renderAdminDashboard();
+    });
+
+    monitorPollTimer = setInterval(async () => {
+      await Sync.pullCloudSessions();
+      renderProfessorDashboard();
+      renderAdminDashboard();
+    }, 2000);
+  }
+
+  // =====================================================================
+  // 5. PROFESSOR LIVE PROCTORING DASHBOARD
+  // =====================================================================
   const rosterTableBody = document.getElementById("rosterTableBody");
   const globalViolationFeed = document.getElementById("globalViolationFeed");
   const profSearchInput = document.getElementById("profSearchInput");
   const profStatusFilter = document.getElementById("profStatusFilter");
   const inspectorModal = document.getElementById("inspectorModal");
-
-  function refreshSyncBadge() {
-    const pill = document.getElementById("syncStatusPill");
-    if (!pill) return;
-    if (Sync.getCloudUrl()) {
-      pill.innerHTML = "&#9679; Cloud + Browser Sync";
-      pill.style.color = "#6ee7b7";
-    } else {
-      pill.innerHTML = "&#9679; Same-Browser Sync (Set Cloud URL for Other Devices)";
-      pill.style.color = "#93c5fd";
-    }
-  }
 
   function renderAnswerKeyPanel() {
     const container = document.getElementById("answerKeyList");
@@ -1061,33 +1391,6 @@
       `;
       container.appendChild(div);
     });
-  }
-
-  function getStatusBadgeHtml(student) {
-    if (student.status === "AUTO_VIOLATION") {
-      return `<span class="badge flagged">Auto-Submitted (3/3 Violations)</span>`;
-    }
-    if (student.status === "FORCED_BY_PROFESSOR") {
-      return `<span class="badge flagged">Submitted by Professor</span>`;
-    }
-    if (student.status === "TIME_EXPIRED") {
-      return `<span class="badge warn">Submitted (Time Expired)</span>`;
-    }
-    if (student.status === "SUBMITTED" || student.status === "MANUAL") {
-      return `<span class="badge clean">&#10003; Submitted</span>`;
-    }
-    const hbAge = Date.now() - (student.lastHeartbeatAt || student.updatedAt || Date.now());
-    const hbTag = hbAge > 12000
-      ? `<div style="font-size:0.72rem;color:#fca5a5;margin-top:4px;">&#9888; Heartbeat Stale (${Math.round(hbAge / 1000)}s)</div>`
-      : `<div style="font-size:0.72rem;color:#6ee7b7;margin-top:4px;">&#9679; Heartbeat Healthy</div>`;
-
-    if (student.violations && student.violations.length > 0) {
-      return `<span class="badge warn">In Progress (${student.violations.length}/3 Strikes)</span>${hbTag}`;
-    }
-    if (student.status === "WAITING") {
-      return `<span class="badge">Reading Rules</span>${hbTag}`;
-    }
-    return `<span class="badge live">&#9679; Answering Live</span>${hbTag}`;
   }
 
   function renderProfessorDashboard() {
@@ -1122,7 +1425,7 @@
       if (statusFilter === "IN_PROGRESS") return s.status === "IN_PROGRESS" || s.status === "WAITING";
       if (statusFilter === "HAS_VIOLATIONS") return (s.violations ? s.violations.length : 0) > 0;
       if (statusFilter === "SUBMITTED") {
-        return ["SUBMITTED", "MANUAL", "AUTO_VIOLATION", "TIME_EXPIRED", "FORCED_BY_PROFESSOR"].includes(s.status);
+        return ["SUBMITTED", "MANUAL", "AUTO_VIOLATION", "TIME_EXPIRED", "FORCED_BY_PROFESSOR", "FORCED_BY_ADMIN"].includes(s.status);
       }
       return true;
     });
@@ -1131,7 +1434,7 @@
       rosterTableBody.innerHTML = `
         <tr>
           <td colspan="7" class="empty-table-cell">
-            No student sessions found in this browser yet. Open a <strong>new tab in this same browser</strong> and sign in as a Student, or click <strong>GitHub Cloud Sync</strong> to connect a Firebase URL for separate devices.
+            Waiting for students in room <strong>${Sync.getRoomCode()}</strong>. Open this URL on any phone or browser tab and sign in as a Student.
           </td>
         </tr>
       `;
@@ -1147,12 +1450,14 @@
           chosenIdx !== null && chosenIdx !== undefined
             ? `Selected: <strong>${String.fromCharCode(65 + chosenIdx)}</strong>`
             : `<span style="color: var(--muted);">Viewing...</span>`;
+        const tele = s.deviceTelemetry || {};
 
         const tr = document.createElement("tr");
         tr.innerHTML = `
           <td>
             <div style="font-weight: 700;">${s.studentName}</div>
             <div style="font-size: 0.78rem; color: var(--muted); font-family: monospace;">${s.studentId}</div>
+            <div style="font-size: 0.72rem; color: #93c5fd;">${tele.deviceType || "Device"} &bull; ${tele.os || ""}</div>
           </td>
           <td>${getStatusBadgeHtml(s)}</td>
           <td>
@@ -1308,27 +1613,22 @@
   function launchProfessorDashboard() {
     loginView.classList.add("hidden");
     studentExamView.classList.add("hidden");
+    adminView.classList.add("hidden");
     professorView.classList.remove("hidden");
 
     document.getElementById("profHeaderSub").textContent =
-      `Signed in as ${currentProfessor.profName} (${currentProfessor.profId}) • Live Proctoring Active`;
+      `Signed in as ${currentProfessor.profName} (${currentProfessor.profId})`;
 
-    refreshSyncBadge();
+    refreshAllSyncPills();
     renderAnswerKeyPanel();
-    Sync.pullCloudSessions().then(renderProfessorDashboard);
-
-    if (profPollTimer) clearInterval(profPollTimer);
-    profPollTimer = setInterval(async () => {
-      await Sync.pullCloudSessions();
-      renderProfessorDashboard();
-    }, 1500);
+    startMonitorPolling();
   }
 
-  document.querySelectorAll(".dash-tab").forEach((btn) => {
+  document.querySelectorAll("[data-prof-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      document.querySelectorAll(".dash-tab").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll("[data-prof-tab]").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
-      const target = btn.getAttribute("data-tab");
+      const target = btn.getAttribute("data-prof-tab");
       document.getElementById("tabPanelRoster").classList.toggle("hidden", target !== "roster");
       document.getElementById("tabPanelViolations").classList.toggle("hidden", target !== "violations");
       document.getElementById("tabPanelAnswerKey").classList.toggle("hidden", target !== "answerkey");
@@ -1354,95 +1654,398 @@
     }
   });
 
-  document.getElementById("clearRecordsBtn").addEventListener("click", async () => {
-    if (confirm("Clear all student exam and violation records?")) {
+  document.getElementById("profClearBtn").addEventListener("click", async () => {
+    if (confirm(`Clear all examinee records in room ${Sync.getRoomCode()}?`)) {
       await Sync.clearAllSessions();
+      renderProfessorDashboard();
+      renderAdminDashboard();
+    }
+  });
+
+  document.getElementById("profLogoutBtn").addEventListener("click", () => {
+    if (monitorPollTimer) clearInterval(monitorPollTimer);
+    professorView.classList.add("hidden");
+    loginView.classList.remove("hidden");
+  });
+
+  // =====================================================================
+  // 6. MIS / SYSTEM ADMINISTRATOR COMMAND CENTER
+  // =====================================================================
+  const misRosterBody = document.getElementById("misRosterBody");
+  const misExtensionFeed = document.getElementById("misExtensionFeed");
+  const misMasterTimeline = document.getElementById("misMasterTimeline");
+  const misSearchInput = document.getElementById("misSearchInput");
+  const misForensicModal = document.getElementById("misForensicModal");
+
+  function renderAdminDashboard() {
+    if (adminView.classList.contains("hidden")) return;
+
+    const sessionsObj = Sync.readAllSessions();
+    const allStudents = Object.values(sessionsObj).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+
+    const totalExtAlerts = allStudents.reduce((sum, s) => sum + (s.detectedExtensions ? s.detectedExtensions.length : 0), 0);
+    const totalLoggedEvents = allStudents.reduce((sum, s) => sum + (s.activityLog ? s.activityLog.length : 0), 0);
+    const hwFlags = allStudents.filter((s) => (s.deviceTelemetry && s.deviceTelemetry.multiMonitor) || (s.violations || []).some((v) => /Monitor|Developer|Device|Rotation/i.test(v.type))).length;
+
+    document.getElementById("misKpiDevices").textContent = String(allStudents.length);
+    document.getElementById("misKpiExtensions").textContent = String(totalExtAlerts);
+    document.getElementById("misKpiEvents").textContent = String(totalLoggedEvents);
+    document.getElementById("misKpiHardware").textContent = String(hwFlags);
+
+    const query = misSearchInput.value.trim().toLowerCase();
+    const filtered = allStudents.filter((s) => {
+      if (!query) return true;
+      const tele = s.deviceTelemetry || {};
+      const extText = (s.detectedExtensions || []).map((e) => `${e.suspectedName} ${e.evidence}`).join(" ").toLowerCase();
+      return (
+        s.studentId.toLowerCase().includes(query) ||
+        s.studentName.toLowerCase().includes(query) ||
+        (tele.os || "").toLowerCase().includes(query) ||
+        (tele.browser || "").toLowerCase().includes(query) ||
+        extText.includes(query)
+      );
+    });
+
+    if (filtered.length === 0) {
+      misRosterBody.innerHTML = `
+        <tr>
+          <td colspan="6" class="empty-table-cell">
+            No active client telemetry in room <strong>${Sync.getRoomCode()}</strong> yet. Have a student sign in on any phone or browser tab.
+          </td>
+        </tr>
+      `;
+    } else {
+      misRosterBody.innerHTML = "";
+      filtered.forEach((s) => {
+        const tele = s.deviceTelemetry || {};
+        const extList = s.detectedExtensions || [];
+        const extBadge = extList.length > 0
+          ? `<span class="badge flagged">&#9888; ${extList.length} Extension / DOM Alert(s)</span>
+             <div style="font-size:0.74rem;color:#fca5a5;margin-top:4px;">${extList[0].suspectedName}</div>`
+          : `<span class="badge clean">&#10003; No Injections</span>`;
+
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>
+            <div style="font-weight: 700;">${s.studentName}</div>
+            <div style="font-size: 0.78rem; color: var(--muted); font-family: monospace;">${s.studentId}</div>
+          </td>
+          <td>
+            <div style="font-weight: 600;">${tele.deviceType || "Unknown"} &bull; ${tele.os || "OS"}</div>
+            <div style="font-size: 0.76rem; color: var(--muted);">${tele.browser || "Browser"} &bull; ${tele.viewportRes || "--"}</div>
+          </td>
+          <td>${extBadge}</td>
+          <td>
+            <div style="font-size: 0.78rem;">${tele.networkType || "Online"}</div>
+            <div style="font-size: 0.74rem; color: var(--muted);">${tele.mediaDevices || "Media N/A"}</div>
+          </td>
+          <td>
+            ${getStatusBadgeHtml(s)}
+            <div style="font-size: 0.78rem; margin-top: 4px; font-weight: 600;">
+              Score: ${s.correctCount || 0}/${QUESTIONS.length} (${s.percentage || 0}%)
+            </div>
+          </td>
+          <td>
+            <button type="button" class="primary-btn mis-inspect-btn" data-sid="${s.studentId}" style="padding: 7px 12px; font-size: 0.8rem;">
+              Full MIS Forensics
+            </button>
+          </td>
+        `;
+        misRosterBody.appendChild(tr);
+      });
+
+      misRosterBody.querySelectorAll(".mis-inspect-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          openMisForensicModal(btn.getAttribute("data-sid"));
+        });
+      });
+    }
+
+    // Tab 2: Global Extension & Injection Feed
+    const allExt = [];
+    allStudents.forEach((s) => {
+      (s.detectedExtensions || []).forEach((ext) => {
+        allExt.push({ studentId: s.studentId, studentName: s.studentName, ...ext });
+      });
+    });
+
+    if (allExt.length === 0) {
+      misExtensionFeed.innerHTML = `<li class="muted-note">No third-party browser extension DOM injections detected across active examinees.</li>`;
+    } else {
+      misExtensionFeed.innerHTML = "";
+      allExt.forEach((ext) => {
+        const li = document.createElement("li");
+        li.className = "audit-item";
+        li.innerHTML = `
+          <div>
+            <strong>${ext.studentName} (${ext.studentId}) &mdash; ${ext.suspectedName}</strong>
+            <div style="color: var(--muted); font-size: 0.8rem;">Source: ${ext.source} &bull; Evidence: <code>${ext.evidence}</code></div>
+          </div>
+          <span style="font-family: monospace; color: var(--muted); white-space: nowrap;">${ext.timestamp}</span>
+        `;
+        misExtensionFeed.appendChild(li);
+      });
+    }
+
+    // Tab 3: Master Chronological Activity Stream (Every Student Action)
+    const masterEvents = [];
+    allStudents.forEach((s) => {
+      (s.activityLog || []).forEach((ev) => {
+        masterEvents.push({ studentId: s.studentId, studentName: s.studentName, ...ev });
+      });
+    });
+    masterEvents.sort((a, b) => (b.epoch || 0) - (a.epoch || 0));
+
+    if (masterEvents.length === 0) {
+      misMasterTimeline.innerHTML = `<li class="muted-note">No student events logged yet.</li>`;
+    } else {
+      misMasterTimeline.innerHTML = "";
+      masterEvents.slice(0, 120).forEach((ev) => {
+        const itemClass =
+          ev.category === "VIOLATION" || ev.category === "EXTENSION"
+            ? "audit-item"
+            : ev.category === "ANSWER"
+            ? "audit-item info-item"
+            : "audit-item warn-item";
+
+        const li = document.createElement("li");
+        li.className = itemClass;
+        li.innerHTML = `
+          <div>
+            <strong>[${ev.category}] ${ev.studentName} (${ev.studentId}): ${ev.action}</strong>
+            <div style="color: var(--muted); font-size: 0.8rem;">${ev.detail}</div>
+          </div>
+          <span style="font-family: monospace; color: var(--muted); white-space: nowrap;">${ev.timestamp}</span>
+        `;
+        misMasterTimeline.appendChild(li);
+      });
+    }
+
+    if (misSelectedStudentId && !misForensicModal.classList.contains("hidden")) {
+      renderMisForensicDetails(misSelectedStudentId);
+    }
+  }
+
+  function openMisForensicModal(studentId) {
+    misSelectedStudentId = studentId;
+    renderMisForensicDetails(studentId);
+    misForensicModal.classList.remove("hidden");
+  }
+
+  function renderMisForensicDetails(studentId) {
+    const s = Sync.readAllSessions()[studentId];
+    if (!s) return;
+    const tele = s.deviceTelemetry || {};
+
+    document.getElementById("misModalTitle").textContent = `${s.studentName} — MIS Complete Forensic Audit`;
+    document.getElementById("misModalMeta").textContent =
+      `Student ID: ${s.studentId} • Status: ${s.status} • Score: ${s.correctCount || 0}/${QUESTIONS.length} (${s.percentage || 0}%) • Last Synced: ${new Date(s.updatedAt || Date.now()).toLocaleTimeString()}`;
+
+    const teleGrid = document.getElementById("misTelemetryGrid");
+    const fields = [
+      { lbl: "Device & OS", val: `${tele.deviceType || "Unknown"} • ${tele.os || "Unknown"}` },
+      { lbl: "Browser Engine", val: tele.browser || "Unknown" },
+      { lbl: "Screen / Viewport", val: `${tele.screenRes || "--"} (View: ${tele.viewportRes || "--"})` },
+      { lbl: "Multi-Monitor State", val: tele.multiMonitor ? "EXTENDED DISPLAY DETECTED" : "Single Display" },
+      { lbl: "Hardware Specs", val: `CPU: ${tele.cpuCores || "N/A"} cores • RAM: ${tele.deviceMemory || "N/A"}` },
+      { lbl: "Media Peripherals", val: tele.mediaDevices || "N/A" },
+      { lbl: "Network & Timezone", val: `${tele.networkType || "Online"} • ${tele.timezone || "UTC"}` },
+      { lbl: "Violations / Strikes", val: `${(s.violations || []).length} / ${MAX_VIOLATIONS}` }
+    ];
+
+    teleGrid.innerHTML = fields
+      .map((f) => `<div class="tele-box"><div class="tele-lbl">${f.lbl}</div><div class="tele-val">${f.val}</div></div>`)
+      .join("");
+
+    const extListEl = document.getElementById("misStudentExtList");
+    const exts = s.detectedExtensions || [];
+    if (exts.length === 0) {
+      extListEl.innerHTML = `<li class="muted-note">Clean DOM — no extension scripts or overlays detected.</li>`;
+    } else {
+      extListEl.innerHTML = exts
+        .map(
+          (ext) => `
+          <li class="audit-item">
+            <div>
+              <strong>${ext.suspectedName}</strong>
+              <div style="color: var(--muted); font-size: 0.78rem;">${ext.source}: <code>${ext.evidence}</code></div>
+            </div>
+            <span style="font-family: monospace; color: var(--muted);">${ext.timestamp}</span>
+          </li>`
+        )
+        .join("");
+    }
+
+    const actListEl = document.getElementById("misStudentActivityList");
+    const logs = [...(s.activityLog || [])].reverse();
+    if (logs.length === 0) {
+      actListEl.innerHTML = `<li class="muted-note">No activity events recorded yet.</li>`;
+    } else {
+      actListEl.innerHTML = logs
+        .map((ev) => {
+          const cls =
+            ev.category === "VIOLATION" || ev.category === "EXTENSION"
+              ? "audit-item"
+              : ev.category === "ANSWER"
+              ? "audit-item info-item"
+              : "audit-item warn-item";
+          return `
+            <li class="${cls}">
+              <div>
+                <strong>[${ev.category}] ${ev.action}</strong>
+                <div style="color: var(--muted); font-size: 0.78rem;">${ev.detail}</div>
+              </div>
+              <span style="font-family: monospace; color: var(--muted);">${ev.timestamp}</span>
+            </li>`;
+        })
+        .join("");
+    }
+  }
+
+  function downloadJsonFile(filename, dataObj) {
+    const blob = new Blob([JSON.stringify(dataObj, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function launchAdminDashboard() {
+    loginView.classList.add("hidden");
+    studentExamView.classList.add("hidden");
+    professorView.classList.add("hidden");
+    adminView.classList.remove("hidden");
+
+    document.getElementById("adminHeaderSub").textContent =
+      `Signed in as ${currentAdmin.adminName} (${currentAdmin.adminId}) • Full MIS Telemetry Active`;
+
+    refreshAllSyncPills();
+    startMonitorPolling();
+  }
+
+  document.querySelectorAll("[data-mis-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-mis-tab]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const target = btn.getAttribute("data-mis-tab");
+      document.getElementById("misPanelDevices").classList.toggle("hidden", target !== "devices");
+      document.getElementById("misPanelExtensions").classList.toggle("hidden", target !== "extensions");
+      document.getElementById("misPanelTimeline").classList.toggle("hidden", target !== "timeline");
+    });
+  });
+
+  misSearchInput.addEventListener("input", renderAdminDashboard);
+
+  document.getElementById("closeMisModalBtn").addEventListener("click", () => {
+    misSelectedStudentId = null;
+    misForensicModal.classList.add("hidden");
+  });
+
+  document.getElementById("misResetStrikesBtn").addEventListener("click", () => {
+    if (!misSelectedStudentId) return;
+    const sessions = Sync.readAllSessions();
+    const s = sessions[misSelectedStudentId];
+    if (s) {
+      s.violations = [];
+      s.status = "IN_PROGRESS";
+      s.updatedAt = Date.now();
+      s.activityLog = [
+        ...(s.activityLog || []),
+        {
+          category: "INFO",
+          action: "Strikes Reset & Unlocked by MIS Admin",
+          detail: `Authorized by ${currentAdmin ? currentAdmin.adminId : "MIS"}`,
+          timestamp: new Date().toLocaleTimeString(),
+          epoch: Date.now()
+        }
+      ];
+      Sync.saveStudentSession(s);
+      renderAdminDashboard();
+    }
+  });
+
+  document.getElementById("misForceSubmitBtn").addEventListener("click", () => {
+    if (!misSelectedStudentId) return;
+    const sessions = Sync.readAllSessions();
+    const s = sessions[misSelectedStudentId];
+    if (s) {
+      s.status = "FORCED_BY_ADMIN";
+      s.updatedAt = Date.now();
+      Sync.saveStudentSession(s);
+      renderAdminDashboard();
+    }
+  });
+
+  document.getElementById("misExportStudentBtn").addEventListener("click", () => {
+    if (!misSelectedStudentId) return;
+    const s = Sync.readAllSessions()[misSelectedStudentId];
+    if (s) {
+      downloadJsonFile(`MIS_Audit_${s.studentId}_${Date.now()}.json`, s);
+    }
+  });
+
+  document.getElementById("misExportAllBtn").addEventListener("click", () => {
+    downloadJsonFile(`MIS_Room_${Sync.getRoomCode()}_${Date.now()}.json`, Sync.readAllSessions());
+  });
+
+  document.getElementById("misClearBtn").addEventListener("click", async () => {
+    if (confirm(`Clear all examinee telemetry in room ${Sync.getRoomCode()}?`)) {
+      await Sync.clearAllSessions();
+      renderAdminDashboard();
       renderProfessorDashboard();
     }
   });
 
-  document.getElementById("simulateStudentBtn").addEventListener("click", () => {
-    const presets = [
-      { id: "2026-1042", name: "Bianca Morales" },
-      { id: "2026-1043", name: "Carlos Mendoza" },
-      { id: "2026-1044", name: "Denise Soriano" }
-    ];
-    const sessions = Sync.readAllSessions();
-    const chosen = presets.find((p) => !sessions[p.id]) || {
-      id: "2026-" + Math.floor(1050 + Math.random() * 8900),
-      name: "Examinee #" + Math.floor(10 + Math.random() * 89)
-    };
-
-    const answers = new Array(QUESTIONS.length).fill(null);
-    const answeredCount = Math.floor(10 + Math.random() * 25);
-    let correctCount = 0;
-
-    for (let i = 0; i < answeredCount; i++) {
-      const right = Math.random() > 0.25;
-      const pick = right ? QUESTIONS[i].ans : (QUESTIONS[i].ans + 1) % 4;
-      answers[i] = pick;
-      if (pick === QUESTIONS[i].ans) correctCount++;
-    }
-
-    const demoViolations = [];
-    if (Math.random() > 0.35) {
-      demoViolations.push({
-        strikeNumber: 1,
-        type: "Audio / Media Device Changed",
-        detail: "External audio, Bluetooth headset, microphone, or camera was connected or disconnected.",
-        timestamp: new Date().toLocaleTimeString()
-      });
-    }
-
-    Sync.saveStudentSession({
-      studentId: chosen.id,
-      studentName: chosen.name,
-      status: "IN_PROGRESS",
-      currentQuestion: Math.min(50, answeredCount + 1),
-      answers,
-      answeredCount,
-      correctCount,
-      percentage: Math.round((correctCount / QUESTIONS.length) * 100),
-      violations: demoViolations,
-      remainingSeconds: 2850,
-      heartbeatHealthy: true,
-      lastHeartbeatAt: Date.now(),
-      updatedAt: Date.now()
-    });
-
-    renderProfessorDashboard();
+  document.getElementById("adminLogoutBtn").addEventListener("click", () => {
+    if (monitorPollTimer) clearInterval(monitorPollTimer);
+    adminView.classList.add("hidden");
+    loginView.classList.remove("hidden");
   });
 
+  // =====================================================================
+  // 7. SHARED SYNC MODAL & LIVE SUBSCRIPTION
+  // =====================================================================
   const cloudModal = document.getElementById("cloudModal");
-  document.getElementById("cloudSetupBtn").addEventListener("click", () => {
+
+  function openSyncSettingsModal() {
+    document.getElementById("syncRoomInput").value = Sync.getRoomCode();
     document.getElementById("firebaseUrlInput").value = Sync.getCloudUrl();
     cloudModal.classList.remove("hidden");
-  });
+  }
+
+  document.getElementById("profCloudBtn").addEventListener("click", openSyncSettingsModal);
+  document.getElementById("adminCloudBtn").addEventListener("click", openSyncSettingsModal);
 
   document.getElementById("closeCloudModalBtn").addEventListener("click", () => {
     cloudModal.classList.add("hidden");
   });
 
   document.getElementById("saveCloudUrlBtn").addEventListener("click", () => {
+    const newRoom = Sync.setRoomCode(document.getElementById("syncRoomInput").value);
+    roomCodeInput.value = newRoom;
     Sync.setCloudUrl(document.getElementById("firebaseUrlInput").value);
-    refreshSyncBadge();
+    refreshAllSyncPills();
     cloudModal.classList.add("hidden");
-    Sync.pullCloudSessions().then(renderProfessorDashboard);
-  });
-
-  document.getElementById("profLogoutBtn").addEventListener("click", () => {
-    if (profPollTimer) clearInterval(profPollTimer);
-    professorView.classList.add("hidden");
-    loginView.classList.remove("hidden");
+    startMonitorPolling();
   });
 
   Sync.subscribe(
     () => {
       renderProfessorDashboard();
-      if (currentStudent && examActive && !examSubmitted) {
+      renderAdminDashboard();
+
+      if (currentStudent) {
         const me = Sync.readAllSessions()[currentStudent.studentId];
-        if (me && me.status === "FORCED_BY_PROFESSOR") {
-          submitExam("FORCED_BY_PROFESSOR");
+        if (me) {
+          if (examActive && !examSubmitted && (me.status === "FORCED_BY_PROFESSOR" || me.status === "FORCED_BY_ADMIN")) {
+            submitExam(me.status);
+          } else if (examSubmitted && me.status === "IN_PROGRESS" && (me.violations || []).length === 0) {
+            resumeUnlockedExamFromAdmin(me);
+          }
         }
       }
     },
