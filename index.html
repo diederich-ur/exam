@@ -81,7 +81,7 @@
         </div>
 
         <div class="form-group">
-          <label class="form-label" for="roomCodeInput">Exam Room Code (Cross-Device Sync)</label>
+          <label class="form-label" for="roomCodeInput">Exam Room Code (Match Across Phone &amp; Laptop)</label>
           <input id="roomCodeInput" class="form-input" type="text" value="EXAM-2026-LIVE" placeholder="e.g. EXAM-2026-LIVE" required />
         </div>
 
@@ -156,7 +156,7 @@
           <li><strong>Screen Rotation</strong> on mobile devices.</li>
           <li><strong>Printing</strong> or restricted keys (Screenshot, F12, Ctrl+C/V/P, <strong>Volume buttons</strong>).</li>
           <li><strong>Connecting / Disconnecting Audio or Media Devices</strong> (headphones, Bluetooth, mic, camera).</li>
-          <li><strong>Browser Back / Refresh</strong>, <strong>prolonged inactivity</strong>, missed heartbeats, or <strong>extensions/script tampering</strong>.</li>
+          <li><strong>Browser Back / Refresh</strong>, <strong>prolonged inactivity</strong>, missed heartbeats, or <strong>script tampering</strong>.</li>
         </ul>
         <div class="modal-actions">
           <button id="cancelStartBtn" type="button" class="ghost-btn">Back to Login</button>
@@ -177,7 +177,7 @@
     </div>
 
     <!-- 3. Final Exam Submitted Receipt -->
-    <div id="submittedOverlay" class="overlay hidden">
+    <div id="submittedOverlay" class="overlay receipt-overlay hidden">
       <div class="modal wide">
         <h2 id="submittedHeading">Exam Submitted</h2>
         <div id="submittedBanner" class="status-banner"></div>
@@ -225,8 +225,9 @@
       </div>
 
       <div class="header-right">
-        <span id="profSyncPill" class="pill sync-pill">&#9679; Cross-Device Room Live</span>
-        <button id="profCloudBtn" type="button" class="ghost-btn">Sync Settings</button>
+        <span id="profSyncPill" class="pill sync-pill">&#9679; Room: EXAM-2026-LIVE</span>
+        <button id="profRefreshBtn" type="button" class="ghost-btn">Sync Now</button>
+        <button id="profCloudBtn" type="button" class="ghost-btn">Room / Cloud</button>
         <button id="profLogoutBtn" type="button" class="danger-btn">Sign Out</button>
       </div>
     </header>
@@ -368,8 +369,9 @@
       </div>
 
       <div class="header-right">
-        <span id="adminSyncPill" class="pill sync-pill">&#9679; Cross-Device Room Live</span>
-        <button id="adminCloudBtn" type="button" class="ghost-btn">Sync Settings</button>
+        <span id="adminSyncPill" class="pill sync-pill">&#9679; Room: EXAM-2026-LIVE</span>
+        <button id="adminRefreshBtn" type="button" class="ghost-btn">Sync Now</button>
+        <button id="adminCloudBtn" type="button" class="ghost-btn">Room / Cloud</button>
         <button id="adminLogoutBtn" type="button" class="danger-btn">Sign Out</button>
       </div>
     </header>
@@ -412,7 +414,6 @@
         </div>
       </div>
 
-      <!-- MIS TAB 1: Examinee Device, Extension & Activity Table -->
       <div id="misPanelDevices" class="table-card">
         <table class="roster-table">
           <thead>
@@ -429,16 +430,14 @@
         </table>
       </div>
 
-      <!-- MIS TAB 2: Extension & Script Injection Log -->
       <div id="misPanelExtensions" class="table-card padded-card hidden">
         <h3 class="panel-heading">Detected Browser Extensions, DOM Injections &amp; Script Anomalies</h3>
         <p class="muted-note" style="margin-bottom: 12px;">
-          Captures third-party extension DOM mutations (e.g., AI assistants, Grammarly, translators, dark-mode injectors), <code>chrome-extension://</code> or <code>moz-extension://</code> resources, and tampered globals.
+          Captures third-party extension DOM mutations (AI assistants, Grammarly, translators, dark-mode injectors), <code>chrome-extension://</code> or <code>moz-extension://</code> resources, and tampered globals.
         </p>
         <ul id="misExtensionFeed" class="audit-list"></ul>
       </div>
 
-      <!-- MIS TAB 3: Master Chronological Activity Stream -->
       <div id="misPanelTimeline" class="table-card padded-card hidden">
         <h3 class="panel-heading">Master Chronological Activity Stream (Every Student Action)</h3>
         <ul id="misMasterTimeline" class="audit-list"></ul>
@@ -483,14 +482,14 @@
     <div class="modal left-modal">
       <h2>Cross-Device Live Sync Settings</h2>
       <p>
-        Devices sharing the same <strong>Exam Room Code</strong> automatically sync over the built-in cloud relay (works across phones and laptops on GitHub Pages). You can also switch rooms or attach a custom Firebase Realtime Database URL:
+        Ensure both your <strong>Phone</strong> and <strong>Laptop</strong> use the exact same <strong>Exam Room Code</strong> below. For high-traffic institutional use, you can also attach a free Firebase Realtime Database URL:
       </p>
       <div class="form-group">
         <label class="form-label" for="syncRoomInput">Active Exam Room Code</label>
         <input id="syncRoomInput" class="form-input" type="text" placeholder="EXAM-2026-LIVE" />
       </div>
       <div class="form-group">
-        <label class="form-label" for="firebaseUrlInput">Optional Custom Firebase RTDB URL</label>
+        <label class="form-label" for="firebaseUrlInput">Optional Firebase Realtime Database URL</label>
         <input id="firebaseUrlInput" class="form-input" type="url" placeholder="https://your-project-default-rtdb.firebaseio.com" />
       </div>
       <div class="modal-footer-right">
