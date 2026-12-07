@@ -1,7 +1,7 @@
 window.ProctorSync = (() => {
-  const STORAGE_PREFIX = "exam_proctor_room_v4_";
-  const ROOM_KEY = "exam_active_room_code_v4";
-  const CLOUD_URL_KEY = "exam_firebase_url_v4";
+  const STORAGE_PREFIX = "exam_proctor_room_v5_";
+  const ROOM_KEY = "exam_active_room_code_v5";
+  const CLOUD_URL_KEY = "exam_firebase_url_v5";
   const TAB_INSTANCE_ID = "tab_" + Math.random().toString(36).slice(2, 11);
 
   let currentRoomCode = (
@@ -11,9 +11,14 @@ window.ProctorSync = (() => {
   ).toUpperCase().replace(/[^A-Z0-9_-]/g, "");
 
   let clearedAfterTimestamp = 0;
+  let lastCloudPushAt = 0;
+  let pendingCloudRecord = null;
+  let cloudPushTimer = null;
+  let lastSyncOk = true;
+  let lastSyncTimeStr = "";
 
   const channel = typeof BroadcastChannel !== "undefined"
-    ? new BroadcastChannel("exam_proctor_live_channel_v4")
+    ? new BroadcastChannel("exam_proctor_live_channel_v5")
     : null;
 
   function getTabId() {
@@ -50,8 +55,17 @@ window.ProctorSync = (() => {
     }
   }
 
+  function getSyncHealth() {
+    return {
+      ok: lastSyncOk,
+      lastTime: lastSyncTimeStr,
+      roomCode: currentRoomCode,
+      mode: getCloudUrl() ? "Firebase" : "Cloud Relay"
+    };
+  }
+
   function getRelayTopicUrl() {
-    return `https://ntfy.sh/proctor_exam_${currentRoomCode.toLowerCase()}`;
+    return `https://ntfy.sh/proctor_v5_${currentRoomCode.toLowerCase()}`;
   }
 
   function readAllSessions() {
@@ -95,25 +109,78 @@ window.ProctorSync = (() => {
     } catch (_) {}
   }
 
+  // Keep cloud relay payload strictly under 2,800 bytes so ntfy.sh never truncates or rejects it
   function buildCompactWirePacket(record) {
-    const packet = {
-      ...record,
+    const base = {
+      studentId: record.studentId,
+      studentName: record.studentName,
       roomCode: currentRoomCode,
-      activeTabId: TAB_INSTANCE_ID,
-      updatedAt: record.updatedAt || Date.now(),
-      activityLog: Array.isArray(record.activityLog) ? record.activityLog.slice(-22) : [],
-      detectedExtensions: Array.isArray(record.detectedExtensions) ? record.detectedExtensions.slice(-10) : []
+      status: record.status,
+      currentQuestion: record.currentQuestion,
+      answers: Array.isArray(record.answers) ? record.answers : [],
+      answeredCount: record.answeredCount || 0,
+      correctCount: record.correctCount || 0,
+      percentage: record.percentage || 0,
+      violations: Array.isArray(record.violations) ? record.violations.slice(-5) : [],
+      detectedExtensions: Array.isArray(record.detectedExtensions) ? record.detectedExtensions.slice(-6) : [],
+      activityLog: Array.isArray(record.activityLog) ? record.activityLog.slice(-10) : [],
+      deviceTelemetry: record.deviceTelemetry || {},
+      remainingSeconds: record.remainingSeconds,
+      heartbeatHealthy: record.heartbeatHealthy,
+      lastHeartbeatAt: record.lastHeartbeatAt || Date.now(),
+      updatedAt: record.updatedAt || Date.now()
     };
 
-    let serialized = JSON.stringify(packet);
-    if (serialized.length > 3600) {
-      packet.activityLog = packet.activityLog.slice(-10);
-      serialized = JSON.stringify(packet);
+    let serialized = JSON.stringify(base);
+    if (serialized.length > 2800) {
+      base.activityLog = base.activityLog.slice(-5);
+      serialized = JSON.stringify(base);
     }
-    return { packet, serialized };
+    if (serialized.length > 2800) {
+      base.activityLog = base.activityLog.slice(-2);
+      if (base.deviceTelemetry && base.deviceTelemetry.userAgent) {
+        base.deviceTelemetry = { ...base.deviceTelemetry, userAgent: "" };
+      }
+      serialized = JSON.stringify(base);
+    }
+    return serialized;
   }
 
-  function saveStudentSession(studentRecord) {
+  async function pushRecordToCloud(record) {
+    lastCloudPushAt = Date.now();
+    const firebaseUrl = getCloudUrl();
+
+    if (firebaseUrl) {
+      try {
+        const safeKey = encodeURIComponent(record.studentId.replace(/[.#$\[\]]/g, "_"));
+        const res = await fetch(`${firebaseUrl}/rooms/${currentRoomCode}/sessions/${safeKey}.json`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(record)
+        });
+        lastSyncOk = res.ok;
+        if (res.ok) lastSyncTimeStr = new Date().toLocaleTimeString();
+      } catch (_) {
+        lastSyncOk = false;
+      }
+      return;
+    }
+
+    try {
+      const compactBody = buildCompactWirePacket(record);
+      const res = await fetch(getRelayTopicUrl(), {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: compactBody
+      });
+      lastSyncOk = res.ok;
+      if (res.ok) lastSyncTimeStr = new Date().toLocaleTimeString();
+    } catch (_) {
+      lastSyncOk = false;
+    }
+  }
+
+  function saveStudentSession(studentRecord, urgent) {
     if (!studentRecord || !studentRecord.studentId) return Promise.resolve();
 
     const sessions = readAllSessions();
@@ -126,34 +193,45 @@ window.ProctorSync = (() => {
     sessions[studentRecord.studentId] = fullRecord;
     writeAllSessions(sessions);
 
-    const { serialized } = buildCompactWirePacket(fullRecord);
-    const firebaseUrl = getCloudUrl();
+    const now = Date.now();
+    const isCritical =
+      urgent === true ||
+      ["WAITING", "SUBMITTED", "MANUAL", "AUTO_VIOLATION", "TIME_EXPIRED", "FORCED_BY_PROFESSOR", "FORCED_BY_ADMIN"].includes(fullRecord.status);
 
-    if (firebaseUrl) {
-      const safeKey = encodeURIComponent(studentRecord.studentId.replace(/[.#$\[\]]/g, "_"));
-      return fetch(`${firebaseUrl}/rooms/${currentRoomCode}/sessions/${safeKey}.json`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: serialized
-      }).catch(() => {});
+    if (isCritical || now - lastCloudPushAt >= 3500) {
+      if (cloudPushTimer) {
+        clearTimeout(cloudPushTimer);
+        cloudPushTimer = null;
+      }
+      pendingCloudRecord = null;
+      return pushRecordToCloud(fullRecord);
     }
 
-    // Built-in Zero-Config Cross-Device Relay (works across phones & laptops on GitHub Pages)
-    return fetch(getRelayTopicUrl(), {
-      method: "POST",
-      headers: { "Content-Type": "text/plain" },
-      body: serialized
-    }).catch(() => {});
+    pendingCloudRecord = fullRecord;
+    if (!cloudPushTimer) {
+      const waitMs = Math.max(400, 3500 - (now - lastCloudPushAt));
+      cloudPushTimer = setTimeout(() => {
+        cloudPushTimer = null;
+        if (pendingCloudRecord) {
+          const toSend = pendingCloudRecord;
+          pendingCloudRecord = null;
+          pushRecordToCloud(toSend);
+        }
+      }, waitMs);
+    }
+    return Promise.resolve();
   }
 
   function mergeIncomingRecord(localData, incoming) {
-    if (!incoming || !incoming.studentId) return;
-    if ((incoming.updatedAt || 0) < clearedAfterTimestamp) return;
+    if (!incoming || !incoming.studentId) return false;
+    if ((incoming.updatedAt || 0) < clearedAfterTimestamp) return false;
 
     const existing = localData[incoming.studentId];
-    if (!existing || (incoming.updatedAt || 0) >= (existing.updatedAt || 0)) {
+    if (!existing || (incoming.updatedAt || 0) > (existing.updatedAt || 0)) {
       localData[incoming.studentId] = incoming;
+      return true;
     }
+    return false;
   }
 
   async function pullCloudSessions() {
@@ -162,23 +240,34 @@ window.ProctorSync = (() => {
 
     if (firebaseUrl) {
       try {
-        const res = await fetch(`${firebaseUrl}/rooms/${currentRoomCode}/sessions.json`);
+        const res = await fetch(`${firebaseUrl}/rooms/${currentRoomCode}/sessions.json`, { cache: "no-store" });
+        lastSyncOk = res.ok;
         if (!res.ok) return;
+        lastSyncTimeStr = new Date().toLocaleTimeString();
         const remoteData = await res.json();
         if (remoteData && typeof remoteData === "object") {
-          Object.values(remoteData).forEach((item) => mergeIncomingRecord(localData, item));
-          localStorage.setItem(getStorageKey(), JSON.stringify(localData));
+          let changed = false;
+          Object.values(remoteData).forEach((item) => {
+            if (mergeIncomingRecord(localData, item)) changed = true;
+          });
+          if (changed) {
+            localStorage.setItem(getStorageKey(), JSON.stringify(localData));
+          }
         }
-      } catch (_) {}
+      } catch (_) {
+        lastSyncOk = false;
+      }
       return;
     }
 
-    // Poll built-in cross-device relay for any updates from mobile phones or other laptops
     try {
-      const res = await fetch(`${getRelayTopicUrl()}/json?poll=1&since=6h`, {
+      const res = await fetch(`${getRelayTopicUrl()}/json?poll=1&since=30m`, {
         cache: "no-store"
       });
+      lastSyncOk = res.ok;
       if (!res.ok) return;
+      lastSyncTimeStr = new Date().toLocaleTimeString();
+
       const ndjsonText = await res.text();
       if (!ndjsonText.trim()) return;
 
@@ -191,9 +280,7 @@ window.ProctorSync = (() => {
           if (envelope && envelope.event === "message" && typeof envelope.message === "string") {
             const record = JSON.parse(envelope.message);
             if (record && record.studentId && record.roomCode === currentRoomCode) {
-              const prevTime = localData[record.studentId] ? localData[record.studentId].updatedAt || 0 : 0;
-              if ((record.updatedAt || 0) >= clearedAfterTimestamp && (record.updatedAt || 0) > prevTime) {
-                localData[record.studentId] = record;
+              if (mergeIncomingRecord(localData, record)) {
                 changed = true;
               }
             }
@@ -204,7 +291,9 @@ window.ProctorSync = (() => {
       if (changed) {
         localStorage.setItem(getStorageKey(), JSON.stringify(localData));
       }
-    } catch (_) {}
+    } catch (_) {
+      lastSyncOk = false;
+    }
   }
 
   async function clearAllSessions() {
@@ -257,6 +346,7 @@ window.ProctorSync = (() => {
     setRoomCode,
     getCloudUrl,
     setCloudUrl,
+    getSyncHealth,
     readAllSessions,
     saveStudentSession,
     pullCloudSessions,
