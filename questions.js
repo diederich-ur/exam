@@ -5,8 +5,8 @@ window.EXAM_CONFIG = Object.freeze({
   IDLE_TIMEOUT_SECONDS: 45,
   HEARTBEAT_INTERVAL_MS: 3000,
   HEARTBEAT_DRIFT_LIMIT_MS: 10000,
-  // Optional: Paste a Firebase Realtime Database URL here before uploading to GitHub
-  // so separate student devices sync automatically without manual setup.
+  DEFAULT_ROOM_CODE: "EXAM-2026-LIVE",
+  // Optional: Paste a Firebase Realtime Database URL here for dedicated institutional cloud storage
   DEFAULT_FIREBASE_URL: ""
 });
 
@@ -20,6 +20,10 @@ window.DEMO_ACCOUNTS = Object.freeze({
   professors: Object.freeze({
     "PROF-101": { pass: "proctor2026", name: "Prof. Nathaniel Reyes" },
     "PROF-102": { pass: "proctor2026", name: "Prof. Clarissa Lim" }
+  }),
+  admins: Object.freeze({
+    "ADMIN-01": { pass: "misadmin2026", name: "MIS Systems Administrator" },
+    "MIS-ROOT": { pass: "misadmin2026", name: "MIS Assessment Operations" }
   })
 });
 
