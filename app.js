@@ -1,5 +1,13 @@
 (() => {
-  const { MAX_VIOLATIONS, EXAM_DURATION_SECONDS, COOLDOWN_MS } = window.EXAM_CONFIG;
+  const {
+    MAX_VIOLATIONS,
+    EXAM_DURATION_SECONDS,
+    COOLDOWN_MS,
+    IDLE_TIMEOUT_SECONDS,
+    HEARTBEAT_INTERVAL_MS,
+    HEARTBEAT_DRIFT_LIMIT_MS
+  } = window.EXAM_CONFIG;
+
   const QUESTIONS = window.EXAM_QUESTIONS;
   const Sync = window.ProctorSync;
 
@@ -40,7 +48,7 @@
       studentNameGroup.classList.remove("hidden");
       idFieldLabel.textContent = "Student ID";
       userIdInput.placeholder = "e.g. 2026-1041";
-      loginSubmitBtn.textContent = "Continue to Exam";
+      loginSubmitBtn.textContent = "Sign In to Exam";
       document.getElementById("studentHelpText").classList.remove("hidden");
       document.getElementById("professorHelpText").classList.add("hidden");
     } else {
@@ -50,9 +58,9 @@
       tabStudent.setAttribute("aria-selected", "false");
 
       studentNameGroup.classList.add("hidden");
-      idFieldLabel.textContent = "Faculty / Professor ID";
+      idFieldLabel.textContent = "Professor ID";
       userIdInput.placeholder = "e.g. PROF-101";
-      loginSubmitBtn.textContent = "Open Live Monitoring Dashboard";
+      loginSubmitBtn.textContent = "Open Faculty Dashboard";
       document.getElementById("studentHelpText").classList.add("hidden");
       document.getElementById("professorHelpText").classList.remove("hidden");
     }
@@ -64,6 +72,18 @@
   helpToggleBtn.addEventListener("click", () => {
     const isHidden = helpBox.classList.toggle("hidden");
     helpArrow.innerHTML = isHidden ? "&#9654;" : "&#9660;";
+  });
+
+  document.getElementById("quickFillBtn").addEventListener("click", () => {
+    loginError.classList.add("hidden");
+    if (selectedRole === "student") {
+      studentNameInput.value = "Alex Rivera";
+      userIdInput.value = "2026-1041";
+      passwordInput.value = "student123";
+    } else {
+      userIdInput.value = "PROF-101";
+      passwordInput.value = "proctor2026";
+    }
   });
 
   document.getElementById("togglePwdBtn").addEventListener("click", () => {
@@ -97,7 +117,7 @@
     } else {
       const profRecord = window.DEMO_ACCOUNTS.professors[upperId];
       if (profRecord && profRecord.pass !== pwd) {
-        loginError.textContent = "Incorrect password. Click 'Need test credentials?' above for demo access.";
+        loginError.textContent = "Incorrect password. Click 'Demo credentials' or 'Auto-fill demo' above.";
         loginError.classList.remove("hidden");
         return;
       }
@@ -116,18 +136,26 @@
   });
 
   // =====================================================================
-  // 2. STUDENT 50-ITEM PROCTORED EXAMINATION ENGINE
+  // 2. STUDENT 50-ITEM PROCTORED EXAMINATION & 18-RULE ENGINE
   // =====================================================================
   let examActive = false;
   let examSubmitted = false;
   let fullscreenWasEntered = false;
+  let pointerLockWasEntered = false;
   let graceUntil = 0;
   let baselineWidth = window.innerWidth;
   let baselineHeight = window.innerHeight;
+  let lastIsPortrait = window.innerHeight >= window.innerWidth;
+  let multiMonitorReported = false;
   let violations = [];
   let lastViolationAt = 0;
   let remainingSeconds = EXAM_DURATION_SECONDS;
   let timerInterval = null;
+  let heartbeatInterval = null;
+  let integrityInterval = null;
+  let lastActivityAt = Date.now();
+  let lastHeartbeatTickAt = Date.now();
+  let heartbeatHealthy = true;
   let currentQuestionNum = 1;
   let userAnswers = new Array(QUESTIONS.length).fill(null);
 
@@ -145,6 +173,7 @@
   const liveDot = document.getElementById("liveDot");
   const timerPill = document.getElementById("timerPill");
   const progressPill = document.getElementById("progressPill");
+  const heartbeatPill = document.getElementById("heartbeatPill");
   const studentStatusSub = document.getElementById("studentStatusSub");
 
   const strikeSlots = [
@@ -152,6 +181,15 @@
     document.getElementById("strike2"),
     document.getElementById("strike3")
   ];
+
+  function stopExamBackgroundTimers() {
+    if (timerInterval) clearInterval(timerInterval);
+    if (heartbeatInterval) clearInterval(heartbeatInterval);
+    if (integrityInterval) clearInterval(integrityInterval);
+    timerInterval = null;
+    heartbeatInterval = null;
+    integrityInterval = null;
+  }
 
   function calculateStudentStats() {
     let correctCount = 0;
@@ -192,6 +230,8 @@
       percentage,
       violations: [...violations],
       remainingSeconds,
+      heartbeatHealthy,
+      lastHeartbeatAt: Date.now(),
       updatedAt: Date.now()
     });
   }
@@ -240,8 +280,10 @@
         radio.addEventListener("change", () => {
           userAnswers[idx] = optIdx;
           currentQuestionNum = qNum;
+          lastActivityAt = Date.now();
           card.classList.add("answered");
-          document.getElementById(`nav-btn-${qNum}`).classList.add("done");
+          const navBtn = document.getElementById(`nav-btn-${qNum}`);
+          if (navBtn) navBtn.classList.add("done");
           updateProgressPill();
           broadcastStudentProgress();
         });
@@ -266,6 +308,7 @@
       navBtn.textContent = String(qNum);
       navBtn.addEventListener("click", () => {
         currentQuestionNum = qNum;
+        lastActivityAt = Date.now();
         broadcastStudentProgress();
         card.scrollIntoView({ behavior: "smooth", block: "start" });
       });
@@ -282,6 +325,7 @@
     const bottomSubmitBtn = document.createElement("button");
     bottomSubmitBtn.type = "button";
     bottomSubmitBtn.className = "primary-btn";
+    bottomSubmitBtn.id = "bottomSubmitBtn";
     bottomSubmitBtn.textContent = "Submit 50-Item Exam";
     bottomSubmitBtn.addEventListener("click", () => submitExam("MANUAL"));
     footer.appendChild(bottomSubmitBtn);
@@ -299,6 +343,7 @@
   function syncViewportBaseline() {
     baselineWidth = window.innerWidth;
     baselineHeight = window.innerHeight;
+    lastIsPortrait = window.innerHeight >= window.innerWidth;
   }
 
   function launchStudentExamView() {
@@ -306,29 +351,38 @@
     professorView.classList.add("hidden");
     studentExamView.classList.remove("hidden");
 
+    stopExamBackgroundTimers();
     examActive = false;
     examSubmitted = false;
     fullscreenWasEntered = false;
+    pointerLockWasEntered = false;
+    multiMonitorReported = false;
     graceUntil = 0;
     violations = [];
     lastViolationAt = 0;
     remainingSeconds = EXAM_DURATION_SECONDS;
     currentQuestionNum = 1;
     userAnswers = new Array(QUESTIONS.length).fill(null);
+    heartbeatHealthy = true;
 
-    if (timerInterval) clearInterval(timerInterval);
+    const sideSubmitBtn = document.getElementById("sideSubmitBtn");
+    if (sideSubmitBtn) sideSubmitBtn.disabled = false;
+
     timerPill.textContent = "60:00";
     timerPill.classList.remove("low");
     progressPill.textContent = `Answered: 0 / ${QUESTIONS.length}`;
+    if (heartbeatPill) heartbeatPill.textContent = "Heartbeat: Ready";
     liveDot.classList.remove("active");
-    strikeSlots.forEach((slot) => slot.classList.remove("triggered"));
+    strikeSlots.forEach((slot) => {
+      if (slot) slot.classList.remove("triggered");
+    });
 
     violationOverlay.classList.add("hidden");
     submittedOverlay.classList.add("hidden");
     startOverlay.classList.remove("hidden");
     document.body.classList.remove("exam-locked");
 
-    studentStatusSub.textContent = `${currentStudent.studentName} (${currentStudent.studentId}) • Strict Fullscreen & Anti-Floating App Active`;
+    studentStatusSub.textContent = `${currentStudent.studentName} (${currentStudent.studentId}) • 18-Point Proctoring Shield Active`;
     document.getElementById("welcomeExamineeText").innerHTML =
       `Examinee: <strong>${currentStudent.studentName}</strong> (<code>${currentStudent.studentId}</code>). This 50-item exam runs in forced fullscreen mode. Maximum limit: <strong>3 violations</strong>.`;
 
@@ -336,31 +390,154 @@
     broadcastStudentProgress("WAITING");
   }
 
-  // --- Anti-Cheating Locks (Active During Student Exam) ---
+  // =====================================================================
+  // ALL 18 PROCTORING VIOLATION DETECTORS
+  // =====================================================================
+
+  ["mousemove", "mousedown", "keydown", "scroll", "touchstart", "click"].forEach((evt) => {
+    document.addEventListener(evt, () => {
+      if (examActive && !examSubmitted) {
+        lastActivityAt = Date.now();
+      }
+    }, { passive: true });
+  });
+
+  // 1. Tab & App Switching
+  document.addEventListener("visibilitychange", () => {
+    if (!examActive || examSubmitted) return;
+    if (document.hidden) {
+      recordViolation("Tab / App Switching", "Exam tab became hidden or user switched to another app.");
+    }
+  });
+
+  // 2. Window Focus Loss or Minimizing
+  window.addEventListener("blur", () => {
+    if (!examActive || examSubmitted || Date.now() < graceUntil) return;
+    if (!violationOverlay.classList.contains("hidden")) return;
+    setTimeout(() => {
+      if (!document.hasFocus() && examActive && !examSubmitted && Date.now() > graceUntil) {
+        recordViolation("Window Focus Loss / Minimized", "Exam window lost focus, was minimized, or an overlay app opened.");
+      }
+    }, 90);
+  });
+
+  // 3. Mouse Cursor Leaving the Exam Window
+  document.addEventListener("mouseleave", (e) => {
+    if (!examActive || examSubmitted || Date.now() < graceUntil) return;
+    if (!violationOverlay.classList.contains("hidden")) return;
+    if (e.clientY <= 0 || e.clientX <= 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight) {
+      recordViolation("Mouse Cursor Left Window", "Mouse pointer moved outside the exam viewport boundaries.");
+    }
+  });
+
+  // 4. Text Selection or Highlighting
   document.addEventListener("selectstart", (e) => {
-    if (examActive && !examSubmitted) e.preventDefault();
-  });
-  document.addEventListener("dragstart", (e) => {
-    if (examActive && !examSubmitted) e.preventDefault();
-  });
-  document.addEventListener("contextmenu", (e) => {
-    if (examActive && !examSubmitted) e.preventDefault();
+    if (!examActive || examSubmitted) return;
+    e.preventDefault();
+    recordViolation("Text Selection / Highlighting", "Attempted to select or highlight exam text.");
   });
 
   document.addEventListener("selectionchange", () => {
     if (!examActive || examSubmitted) return;
     const sel = window.getSelection();
-    if (sel && sel.toString().length > 0) sel.removeAllRanges();
+    if (sel && sel.toString().trim().length > 0) {
+      sel.removeAllRanges();
+      recordViolation("Text Selection / Highlighting", "Text selection range detected and cleared.");
+    }
   });
 
+  // 5. Copying, Cutting, Pasting, or Dragging Content
   ["copy", "cut", "paste"].forEach((evt) => {
     document.addEventListener(evt, (e) => {
       if (!examActive || examSubmitted) return;
       e.preventDefault();
-      recordViolation("Clipboard Blocked", `Attempted to ${evt} exam content.`);
+      recordViolation("Clipboard Action Blocked", `Attempted to ${evt} exam content.`);
     });
   });
 
+  ["dragstart", "drop"].forEach((evt) => {
+    document.addEventListener(evt, (e) => {
+      if (!examActive || examSubmitted) return;
+      e.preventDefault();
+      recordViolation("Content Dragging Blocked", `Attempted to ${evt} content inside the exam.`);
+    });
+  });
+
+  // 6. Right-Clicking or Opening Context Menu
+  document.addEventListener("contextmenu", (e) => {
+    if (!examActive || examSubmitted) return;
+    e.preventDefault();
+    recordViolation("Right-Click / Context Menu", "Attempted to open the right-click context menu.");
+  });
+
+  // 7 & 8. Mobile Notification Drawer Swipes, Edge Gestures, Multi-Finger & Touch Interruptions
+  document.addEventListener("touchstart", (e) => {
+    if (!examActive || examSubmitted || !e.touches || e.touches.length === 0) return;
+    touchInProgress = true;
+    touchStartX = e.touches[0].clientX;
+    touchStartY = e.touches[0].clientY;
+
+    if (e.touches.length >= 2) {
+      recordViolation(
+        "Multi-Finger Touch Gesture",
+        `${e.touches.length}-finger touch gesture detected (pinch, split-screen, or system shortcut).`
+      );
+    }
+  }, { passive: true });
+
+  document.addEventListener("touchmove", (e) => {
+    if (!examActive || examSubmitted || !touchInProgress || !e.touches || e.touches.length === 0) return;
+
+    const currentX = e.touches[0].clientX;
+    const currentY = e.touches[0].clientY;
+    const deltaX = currentX - touchStartX;
+    const deltaY = currentY - touchStartY;
+
+    if (touchStartY <= 40 && deltaY > 24) {
+      touchInProgress = false;
+      recordViolation(
+        "Notification Drawer Swipe",
+        "Swiped down from the top screen edge to open notifications or quick settings."
+      );
+      return;
+    }
+
+    const nearLeftEdge = touchStartX <= 28 && deltaX > 28;
+    const nearRightEdge = touchStartX >= window.innerWidth - 28 && deltaX < -28;
+    if (nearLeftEdge || nearRightEdge) {
+      touchInProgress = false;
+      recordViolation(
+        "Screen Edge Gesture",
+        "Swiped inward from screen edge (floating app sidebar, edge panel, or back gesture)."
+      );
+      return;
+    }
+
+    if (touchStartY >= window.innerHeight - 30 && deltaY < -28) {
+      touchInProgress = false;
+      recordViolation(
+        "Bottom System Edge Swipe",
+        "Swiped up from bottom edge (app switcher, floating dock, or home gesture)."
+      );
+    }
+  }, { passive: true });
+
+  document.addEventListener("touchend", () => {
+    touchInProgress = false;
+  }, { passive: true });
+
+  document.addEventListener("touchcancel", () => {
+    if (!examActive || examSubmitted || !touchInProgress) return;
+    touchInProgress = false;
+    if (Date.now() > graceUntil) {
+      recordViolation(
+        "Touch Gesture Interrupted",
+        "OS interrupted touch interaction (notification shade, incoming overlay, or system swipe)."
+      );
+    }
+  }, { passive: true });
+
+  // 9. Exiting Fullscreen Mode or Pointer Lock
   function isFullscreen() {
     return Boolean(
       document.fullscreenElement ||
@@ -371,7 +548,7 @@
   }
 
   function requestSafeFullscreen() {
-    graceUntil = Date.now() + 700;
+    graceUntil = Date.now() + 750;
     const el = document.documentElement;
     try {
       const req =
@@ -399,128 +576,99 @@
   function handleFullscreenChange() {
     if (isFullscreen()) {
       fullscreenWasEntered = true;
-      graceUntil = Date.now() + 500;
+      graceUntil = Date.now() + 550;
       syncViewportBaseline();
       return;
     }
     if (!examActive || examSubmitted) return;
     if (fullscreenWasEntered && Date.now() > graceUntil) {
-      recordViolation("Exited Fullscreen", "Fullscreen mode was exited during the exam.");
+      recordViolation("Exited Fullscreen Mode", "Fullscreen mode was exited during the examination.");
     }
   }
 
   document.addEventListener("fullscreenchange", handleFullscreenChange);
   document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
 
-  function trapBackNavigation() {
-    try {
-      history.pushState({ examLocked: true }, "", window.location.href);
-    } catch (_) {}
+  document.addEventListener("pointerlockchange", () => {
+    if (document.pointerLockElement) {
+      pointerLockWasEntered = true;
+      return;
+    }
+    if (!examActive || examSubmitted) return;
+    if (pointerLockWasEntered && Date.now() > graceUntil) {
+      recordViolation("Pointer Lock Exited", "Pointer lock was released during the examination.");
+    }
+  });
+
+  // 10 & 13. Window Resizing, Split-Screen, DevTools, and Mobile Screen Rotation
+  function handleOrientationFlip() {
+    if (!examActive || examSubmitted) return;
+    graceUntil = Date.now() + 600;
+    syncViewportBaseline();
+    recordViolation("Mobile Screen Rotation", "Device screen orientation was rotated during the exam.");
   }
 
-  window.addEventListener("popstate", () => {
-    if (!examActive || examSubmitted) return;
-    trapBackNavigation();
-    recordViolation("Back Navigation Attempted", "Browser Back button or back-swipe gesture triggered.");
-  });
-
-  document.addEventListener("touchstart", (e) => {
-    if (!examActive || examSubmitted || !e.touches || e.touches.length === 0) return;
-    touchInProgress = true;
-    touchStartX = e.touches[0].clientX;
-    touchStartY = e.touches[0].clientY;
-
-    if (e.touches.length >= 3) {
-      recordViolation(
-        "Multi-Finger System Gesture",
-        "3+ finger gesture detected (floating window, split-screen, or screenshot shortcut)."
-      );
-    }
-  }, { passive: true });
-
-  document.addEventListener("touchmove", (e) => {
-    if (!examActive || examSubmitted || !touchInProgress || !e.touches || e.touches.length === 0) return;
-
-    const currentX = e.touches[0].clientX;
-    const currentY = e.touches[0].clientY;
-    const deltaX = currentX - touchStartX;
-    const deltaY = currentY - touchStartY;
-
-    if (touchStartY <= 38 && deltaY > 24) {
-      touchInProgress = false;
-      recordViolation(
-        "Notification Drawer Swipe",
-        "Swiped down from the top screen edge to check notifications or quick settings."
-      );
-      return;
-    }
-
-    const nearLeftEdge = touchStartX <= 26 && deltaX > 28;
-    const nearRightEdge = touchStartX >= window.innerWidth - 26 && deltaX < -28;
-    if (nearLeftEdge || nearRightEdge) {
-      touchInProgress = false;
-      recordViolation(
-        "Edge Swipe / Floating App Sidebar",
-        "Swiped from screen edge (floating app sidebar, edge panel, or system navigation)."
-      );
-      return;
-    }
-
-    if (touchStartY >= window.innerHeight - 28 && deltaY < -28) {
-      touchInProgress = false;
-      recordViolation(
-        "Bottom Edge System Swipe",
-        "Swiped up from bottom edge (app switcher, floating dock, or home gesture)."
-      );
-    }
-  }, { passive: true });
-
-  document.addEventListener("touchend", () => {
-    touchInProgress = false;
-  }, { passive: true });
-
-  document.addEventListener("touchcancel", () => {
-    if (!examActive || examSubmitted || !touchInProgress) return;
-    touchInProgress = false;
-    if (Date.now() > graceUntil) {
-      recordViolation(
-        "System Gesture / Notification Intercepted",
-        "OS intercepted touch gesture (notification shade, floating app panel, or system swipe)."
-      );
-    }
-  }, { passive: true });
-
-  document.addEventListener("visibilitychange", () => {
-    if (!examActive || examSubmitted) return;
-    if (document.hidden) {
-      recordViolation("Tab / App Switched", "Exam became hidden or user switched to another app.");
-    }
-  });
-
-  window.addEventListener("blur", () => {
-    if (!examActive || examSubmitted || Date.now() < graceUntil) return;
-    setTimeout(() => {
-      if (!document.hasFocus() && examActive && !examSubmitted && Date.now() > graceUntil) {
-        recordViolation(
-          "Floating App / Notification Focus Loss",
-          "Exam window lost focus (floating app opened, notification checked, or window switched)."
-        );
-      }
-    }, 80);
-  });
+  window.addEventListener("orientationchange", handleOrientationFlip);
+  if (screen.orientation && typeof screen.orientation.addEventListener === "function") {
+    screen.orientation.addEventListener("change", handleOrientationFlip);
+  }
 
   window.addEventListener("resize", () => {
     if (!examActive || examSubmitted || Date.now() < graceUntil) return;
+
+    const nowPortrait = window.innerHeight >= window.innerWidth;
+    if (nowPortrait !== lastIsPortrait && window.innerWidth < 1024) {
+      lastIsPortrait = nowPortrait;
+      syncViewportBaseline();
+      recordViolation("Mobile Screen Rotation", "Viewport aspect flipped between portrait and landscape.");
+      return;
+    }
+
     const widthDiff = Math.abs(window.innerWidth - baselineWidth);
     const heightDiff = Math.abs(window.innerHeight - baselineHeight);
 
-    if (widthDiff > 60 || heightDiff > 120) {
+    if (widthDiff > 55 || heightDiff > 110) {
       syncViewportBaseline();
       recordViolation(
-        "Split-Screen / Floating Window Detected",
-        "Screen viewport resized unexpectedly (split-screen or floating window mode)."
+        "Window Resize / Split-Screen / DevTools",
+        "Screen viewport resized unexpectedly (split-screen, floating window, or docked DevTools)."
       );
     }
+  });
+
+  // 11. Multiple Monitors or Extended Displays
+  function checkMultiMonitorDisplay() {
+    if (!examActive || examSubmitted || multiMonitorReported) return;
+    const isExtended = Boolean(window.screen && window.screen.isExtended);
+    const offPrimaryScreen =
+      typeof window.screenX === "number" &&
+      (window.screenX < -25 || window.screenX >= window.screen.availWidth - 25);
+
+    if (isExtended || offPrimaryScreen) {
+      multiMonitorReported = true;
+      recordViolation(
+        "Multiple Monitors / Extended Display",
+        "Secondary monitor or extended display configuration detected."
+      );
+    }
+  }
+
+  // 12. Opening Duplicate Exam Tabs or Multiple Sessions
+  function handleDuplicateTabSignal(msg) {
+    if (!examActive || examSubmitted || !currentStudent) return;
+    if (msg.studentId === currentStudent.studentId) {
+      recordViolation(
+        "Duplicate Exam Tab / Multiple Session",
+        "Another active exam tab or duplicate session was opened for your Student ID."
+      );
+    }
+  }
+
+  // 14. Printing the Page or Pressing Restricted Keys
+  window.addEventListener("beforeprint", (e) => {
+    if (!examActive || examSubmitted) return;
+    e.preventDefault();
+    recordViolation("Page Print Attempted", "Attempted to print or save the exam page as PDF.");
   });
 
   const VOLUME_KEYS = new Set([
@@ -529,7 +677,7 @@
   ]);
 
   const BLOCKED_KEYS = new Set([
-    "Escape", "F11", "F12", "PrintScreen", "Meta", "OS", "ContextMenu"
+    "Escape", "F11", "F12", "PrintScreen", "Meta", "OS", "ContextMenu", "F5"
   ]);
 
   window.addEventListener("keydown", (e) => {
@@ -545,9 +693,15 @@
       return;
     }
 
+    if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      recordViolation("Browser Navigation Shortcut", `Blocked Alt+${e.key} navigation shortcut.`);
+      return;
+    }
+
     if (BLOCKED_KEYS.has(e.key) || BLOCKED_KEYS.has(e.code)) {
       e.preventDefault();
-      recordViolation("Restricted Key Pressed", `Blocked system key pressed (${e.key}).`);
+      recordViolation("Restricted Key Pressed", `Blocked system/function key (${e.key || e.code}).`);
       return;
     }
 
@@ -559,17 +713,134 @@
 
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && ["i", "j", "c"].includes(e.key.toLowerCase())) {
       e.preventDefault();
-      recordViolation("DevTools Shortcut", "Attempted to open developer tools.");
+      recordViolation("Developer Tools Shortcut", "Attempted to open browser Developer Tools.");
     }
   }, { capture: true });
 
   window.addEventListener("keyup", (e) => {
     if (!examActive || examSubmitted) return;
     if (e.key === "PrintScreen" || e.code === "PrintScreen") {
-      recordViolation("Screenshot Attempted", "PrintScreen key detected.");
+      recordViolation("Screenshot Key Pressed", "PrintScreen capture key detected.");
     }
   }, { capture: true });
 
+  // 15. Connecting or Disconnecting Audio/Media Devices
+  if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === "function") {
+    navigator.mediaDevices.addEventListener("devicechange", () => {
+      if (!examActive || examSubmitted) return;
+      recordViolation(
+        "Audio / Media Device Changed",
+        "External audio, Bluetooth headset, microphone, or camera was connected or disconnected."
+      );
+    });
+  }
+
+  // 16. Pressing Browser Back Button, Refreshing, or Navigating Away
+  function trapBackNavigation() {
+    try {
+      history.pushState({ examLocked: true }, "", window.location.href);
+    } catch (_) {}
+  }
+
+  window.addEventListener("popstate", () => {
+    if (!examActive || examSubmitted) return;
+    trapBackNavigation();
+    recordViolation("Browser Back Navigation", "Browser Back button or navigation gesture triggered.");
+  });
+
+  window.addEventListener("beforeunload", (e) => {
+    if (examActive && !examSubmitted) {
+      recordViolation("Page Refresh / Navigation Away", "Attempted to refresh or close the exam tab.");
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  });
+
+  // 17. Prolonged Inactivity (Idle Timeout) & Session Heartbeats
+  function startHeartbeatAndIdleMonitor() {
+    lastActivityAt = Date.now();
+    lastHeartbeatTickAt = Date.now();
+    heartbeatHealthy = true;
+    if (heartbeatPill) heartbeatPill.textContent = "Heartbeat: Live";
+
+    heartbeatInterval = setInterval(() => {
+      if (!examActive || examSubmitted) return;
+      const now = Date.now();
+
+      const drift = now - lastHeartbeatTickAt;
+      lastHeartbeatTickAt = now;
+      if (drift > HEARTBEAT_DRIFT_LIMIT_MS) {
+        heartbeatHealthy = false;
+        if (heartbeatPill) heartbeatPill.textContent = "Heartbeat: Missed";
+        recordViolation(
+          "Missed Session Heartbeat",
+          `Session heartbeat delayed by ${Math.round(drift / 1000)}s (tab suspended or connection stalled).`
+        );
+      } else {
+        heartbeatHealthy = true;
+        if (heartbeatPill) heartbeatPill.textContent = "Heartbeat: Live";
+      }
+
+      const idleSeconds = Math.floor((now - lastActivityAt) / 1000);
+      if (idleSeconds >= IDLE_TIMEOUT_SECONDS) {
+        lastActivityAt = now;
+        recordViolation(
+          "Prolonged Inactivity (Idle Timeout)",
+          `No mouse, keyboard, or touch activity detected for ${idleSeconds} seconds.`
+        );
+      }
+
+      if (currentStudent) {
+        Sync.announceActiveExamTab(currentStudent.studentId);
+      }
+      broadcastStudentProgress();
+    }, HEARTBEAT_INTERVAL_MS);
+  }
+
+  // 18. Script Tampering & Browser Integrity Checks
+  function startIntegrityGuard() {
+    integrityInterval = setInterval(() => {
+      if (!examActive || examSubmitted) return;
+
+      if (navigator.webdriver === true) {
+        recordViolation("Browser Integrity Failure", "Automated browser environment (WebDriver) detected.");
+        return;
+      }
+
+      if (!Array.isArray(window.EXAM_QUESTIONS) || window.EXAM_QUESTIONS.length !== 50) {
+        recordViolation("Script Tampering Detected", "Exam question dataset integrity check failed.");
+        return;
+      }
+
+      const requiredIds = ["questionsColumn", "violationOverlay", "strike1", "strike2", "strike3", "timerPill"];
+      for (const id of requiredIds) {
+        const el = document.getElementById(id);
+        if (!el) {
+          recordViolation("Script / DOM Tampering", `Critical proctoring element (#${id}) was removed.`);
+          return;
+        }
+        if (id !== "violationOverlay") {
+          const style = window.getComputedStyle(el);
+          if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+            recordViolation("Script / CSS Tampering", `Proctoring element (#${id}) was hidden via CSS override.`);
+            return;
+          }
+        }
+      }
+
+      if (window.innerWidth >= 768) {
+        const widthGap = window.outerWidth - window.innerWidth;
+        const heightGap = window.outerHeight - window.innerHeight;
+        if (widthGap > 180 || heightGap > 210) {
+          recordViolation("Developer Tools Detected", "Docked browser Developer Tools panel detected.");
+        }
+      }
+    }, 2000);
+  }
+
+  // =====================================================================
+  // CORE VIOLATION ENGINE & AUTO-SUBMIT AT 3 STRIKES
+  // =====================================================================
   function recordViolation(type, detail) {
     if (!examActive || examSubmitted) return;
 
@@ -587,6 +858,7 @@
 
     broadcastStudentProgress();
 
+    // Auto-submit immediately on 3rd violation
     if (violations.length >= MAX_VIOLATIONS) {
       submitExam("AUTO_VIOLATION");
       return;
@@ -604,73 +876,96 @@
 
   function submitExam(reason) {
     if (examSubmitted) return;
+
+    // 1. Lock exam state and broadcast immediately so Professor sees submission right away
     examSubmitted = true;
     examActive = false;
     document.body.classList.remove("exam-locked");
-    clearInterval(timerInterval);
-    liveDot.classList.remove("active");
-    violationOverlay.classList.add("hidden");
+    stopExamBackgroundTimers();
+
+    const finalReason = reason || "MANUAL";
+    broadcastStudentProgress(finalReason);
+
+    // 2. Update header & hide warning modal safely
+    if (liveDot) liveDot.classList.remove("active");
+    if (heartbeatPill) heartbeatPill.textContent = "Heartbeat: Submitted";
+    if (violationOverlay) violationOverlay.classList.add("hidden");
 
     document.querySelectorAll("#studentExamView input, #sideSubmitBtn, #questionsColumn button").forEach((el) => {
       el.disabled = true;
     });
 
-    if (isFullscreen() && document.exitFullscreen) {
-      document.exitFullscreen().catch(() => {});
-    }
-
+    // 3. Populate and display the Student Submission Receipt Modal BEFORE exiting fullscreen
     const { correctCount, answeredCount, percentage } = calculateStudentStats();
     const heading = document.getElementById("submittedHeading");
     const banner = document.getElementById("submittedBanner");
 
-    if (reason === "AUTO_VIOLATION") {
-      heading.textContent = "Exam Auto-Submitted (3 Violations Reached)";
-      heading.style.color = "#fca5a5";
-      banner.className = "status-banner auto-violation";
-      banner.textContent =
-        "Your 50-item exam was automatically terminated and submitted because you reached 3 proctoring violations.";
-    } else if (reason === "FORCED_BY_PROFESSOR") {
-      heading.textContent = "Exam Submitted by Professor";
-      heading.style.color = "#fcd34d";
-      banner.className = "status-banner auto-violation";
-      banner.textContent = "Your exam session was closed and submitted by your Professor.";
-    } else if (reason === "TIME_EXPIRED") {
-      heading.textContent = "Exam Auto-Submitted (Time Expired)";
-      banner.className = "status-banner auto-violation";
-      banner.textContent = "The 60-minute exam timer expired and your answers were automatically submitted.";
-    } else {
-      heading.textContent = "Exam Submitted Successfully";
-      heading.style.color = "#6ee7b7";
-      banner.className = "status-banner clean";
-      banner.textContent = "Your 50-item exam responses have been graded and recorded.";
+    if (heading && banner) {
+      if (finalReason === "AUTO_VIOLATION") {
+        heading.textContent = "Exam Auto-Submitted (3 Violations Reached)";
+        heading.style.color = "#fca5a5";
+        banner.className = "status-banner auto-violation";
+        banner.textContent =
+          "Your 50-item exam was automatically terminated and submitted because you reached 3 proctoring violations.";
+      } else if (finalReason === "FORCED_BY_PROFESSOR") {
+        heading.textContent = "Exam Submitted by Professor";
+        heading.style.color = "#fcd34d";
+        banner.className = "status-banner auto-violation";
+        banner.textContent = "Your exam session was closed and submitted by your Professor.";
+      } else if (finalReason === "TIME_EXPIRED") {
+        heading.textContent = "Exam Auto-Submitted (Time Expired)";
+        heading.style.color = "#fca5a5";
+        banner.className = "status-banner auto-violation";
+        banner.textContent = "The 60-minute exam timer expired and your answers were automatically submitted.";
+      } else {
+        heading.textContent = "Exam Submitted Successfully";
+        heading.style.color = "#6ee7b7";
+        banner.className = "status-banner clean";
+        banner.textContent = "Your 50-item exam responses have been graded and recorded.";
+      }
     }
 
-    document.getElementById("subScoreVal").textContent = `${correctCount} / ${QUESTIONS.length} (${percentage}%)`;
-    document.getElementById("subAnsweredVal").textContent = `${answeredCount} / ${QUESTIONS.length}`;
-    document.getElementById("subViolationsVal").textContent = `${violations.length} / ${MAX_VIOLATIONS}`;
-    document.getElementById("subTimeVal").textContent = new Date().toLocaleTimeString();
+    const subScoreVal = document.getElementById("subScoreVal");
+    const subAnsweredVal = document.getElementById("subAnsweredVal");
+    const subViolationsVal = document.getElementById("subViolationsVal");
+    const subTimeVal = document.getElementById("subTimeVal");
+
+    if (subScoreVal) subScoreVal.textContent = `${correctCount} / ${QUESTIONS.length} (${percentage}%)`;
+    if (subAnsweredVal) subAnsweredVal.textContent = `${answeredCount} / ${QUESTIONS.length}`;
+    if (subViolationsVal) subViolationsVal.textContent = `${violations.length} / ${MAX_VIOLATIONS}`;
+    if (subTimeVal) subTimeVal.textContent = new Date().toLocaleTimeString();
 
     const finalAuditList = document.getElementById("finalAuditList");
-    finalAuditList.innerHTML = "";
-    if (violations.length === 0) {
-      finalAuditList.innerHTML = `<li class="muted-note">No violations recorded during this exam.</li>`;
-    } else {
-      violations.forEach((v) => {
-        const li = document.createElement("li");
-        li.className = "audit-item";
-        li.innerHTML = `
-          <div>
-            <strong>Strike ${v.strikeNumber}: ${v.type}</strong>
-            <div style="color: var(--muted); font-size: 0.8rem;">${v.detail}</div>
-          </div>
-          <span style="font-family: monospace; color: var(--muted); white-space: nowrap;">${v.timestamp}</span>
-        `;
-        finalAuditList.appendChild(li);
-      });
+    if (finalAuditList) {
+      finalAuditList.innerHTML = "";
+      if (violations.length === 0) {
+        finalAuditList.innerHTML = `<li class="muted-note">No violations recorded during this exam.</li>`;
+      } else {
+        violations.forEach((v) => {
+          const li = document.createElement("li");
+          li.className = "audit-item";
+          li.innerHTML = `
+            <div>
+              <strong>Strike ${v.strikeNumber}: ${v.type}</strong>
+              <div style="color: var(--muted); font-size: 0.8rem;">${v.detail}</div>
+            </div>
+            <span style="font-family: monospace; color: var(--muted); white-space: nowrap;">${v.timestamp}</span>
+          `;
+          finalAuditList.appendChild(li);
+        });
+      }
     }
 
-    broadcastStudentProgress(reason);
-    submittedOverlay.classList.remove("hidden");
+    if (submittedOverlay) {
+      submittedOverlay.classList.remove("hidden");
+    }
+
+    // 4. Exit fullscreen safely after modal is already visible
+    try {
+      if (isFullscreen() && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch (_) {}
   }
 
   document.getElementById("startExamBtn").addEventListener("click", () => {
@@ -678,10 +973,18 @@
     trapBackNavigation();
     syncViewportBaseline();
     examActive = true;
+    examSubmitted = false;
     document.body.classList.add("exam-locked");
     startOverlay.classList.add("hidden");
     liveDot.classList.add("active");
+
+    if (currentStudent) {
+      Sync.announceActiveExamTab(currentStudent.studentId);
+    }
     broadcastStudentProgress("IN_PROGRESS");
+    checkMultiMonitorDisplay();
+    startHeartbeatAndIdleMonitor();
+    startIntegrityGuard();
 
     timerInterval = setInterval(() => {
       remainingSeconds--;
@@ -695,11 +998,13 @@
   });
 
   document.getElementById("cancelStartBtn").addEventListener("click", () => {
+    stopExamBackgroundTimers();
     studentExamView.classList.add("hidden");
     loginView.classList.remove("hidden");
   });
 
   document.getElementById("studentExitBtn").addEventListener("click", () => {
+    stopExamBackgroundTimers();
     studentExamView.classList.add("hidden");
     loginView.classList.remove("hidden");
   });
@@ -708,18 +1013,13 @@
     requestSafeFullscreen();
     trapBackNavigation();
     syncViewportBaseline();
+    lastActivityAt = Date.now();
+    graceUntil = Date.now() + 750;
     violationOverlay.classList.add("hidden");
   });
 
   document.getElementById("sideSubmitBtn").addEventListener("click", () => {
     submitExam("MANUAL");
-  });
-
-  window.addEventListener("beforeunload", (e) => {
-    if (examActive && !examSubmitted) {
-      e.preventDefault();
-      e.returnValue = "";
-    }
   });
 
   // =====================================================================
@@ -736,17 +1036,19 @@
 
   function refreshSyncBadge() {
     const pill = document.getElementById("syncStatusPill");
+    if (!pill) return;
     if (Sync.getCloudUrl()) {
       pill.innerHTML = "&#9679; Cloud + Browser Sync";
       pill.style.color = "#6ee7b7";
     } else {
-      pill.innerHTML = "&#9679; Live Browser Sync";
+      pill.innerHTML = "&#9679; Same-Browser Sync (Set Cloud URL for Other Devices)";
       pill.style.color = "#93c5fd";
     }
   }
 
   function renderAnswerKeyPanel() {
     const container = document.getElementById("answerKeyList");
+    if (!container) return;
     container.innerHTML = "";
     QUESTIONS.forEach((item, idx) => {
       const div = document.createElement("div");
@@ -763,18 +1065,29 @@
 
   function getStatusBadgeHtml(student) {
     if (student.status === "AUTO_VIOLATION") {
-      return `<span class="badge flagged">Auto-Submitted (3/3)</span>`;
+      return `<span class="badge flagged">Auto-Submitted (3/3 Violations)</span>`;
     }
-    if (["SUBMITTED", "MANUAL", "TIME_EXPIRED", "FORCED_BY_PROFESSOR"].includes(student.status)) {
-      return `<span class="badge clean">Submitted</span>`;
+    if (student.status === "FORCED_BY_PROFESSOR") {
+      return `<span class="badge flagged">Submitted by Professor</span>`;
     }
+    if (student.status === "TIME_EXPIRED") {
+      return `<span class="badge warn">Submitted (Time Expired)</span>`;
+    }
+    if (student.status === "SUBMITTED" || student.status === "MANUAL") {
+      return `<span class="badge clean">&#10003; Submitted</span>`;
+    }
+    const hbAge = Date.now() - (student.lastHeartbeatAt || student.updatedAt || Date.now());
+    const hbTag = hbAge > 12000
+      ? `<div style="font-size:0.72rem;color:#fca5a5;margin-top:4px;">&#9888; Heartbeat Stale (${Math.round(hbAge / 1000)}s)</div>`
+      : `<div style="font-size:0.72rem;color:#6ee7b7;margin-top:4px;">&#9679; Heartbeat Healthy</div>`;
+
     if (student.violations && student.violations.length > 0) {
-      return `<span class="badge warn">In Progress (${student.violations.length}/3 Strikes)</span>`;
+      return `<span class="badge warn">In Progress (${student.violations.length}/3 Strikes)</span>${hbTag}`;
     }
     if (student.status === "WAITING") {
-      return `<span class="badge">Reading Instructions</span>`;
+      return `<span class="badge">Reading Rules</span>${hbTag}`;
     }
-    return `<span class="badge live">&#9679; Answering Live</span>`;
+    return `<span class="badge live">&#9679; Answering Live</span>${hbTag}`;
   }
 
   function renderProfessorDashboard() {
@@ -783,7 +1096,6 @@
     const sessionsObj = Sync.readAllSessions();
     const allStudents = Object.values(sessionsObj).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 
-    // KPI Cards
     const activeCount = allStudents.filter((s) => s.status === "IN_PROGRESS" || s.status === "WAITING").length;
     const totalViolations = allStudents.reduce((sum, s) => sum + (s.violations ? s.violations.length : 0), 0);
     const flaggedCount = allStudents.filter((s) => s.status === "AUTO_VIOLATION").length;
@@ -797,7 +1109,6 @@
     document.getElementById("kpiViolations").textContent = String(totalViolations);
     document.getElementById("kpiFlagged").textContent = String(flaggedCount);
 
-    // Filters
     const searchQuery = profSearchInput.value.trim().toLowerCase();
     const statusFilter = profStatusFilter.value;
 
@@ -816,12 +1127,11 @@
       return true;
     });
 
-    // Live Student Roster Table
     if (filteredStudents.length === 0) {
       rosterTableBody.innerHTML = `
         <tr>
           <td colspan="7" class="empty-table-cell">
-            No matching student sessions. Open this page in another tab and sign in as a <strong>Student</strong>, or click <strong>+ Simulate Live Student</strong>.
+            No student sessions found in this browser yet. Open a <strong>new tab in this same browser</strong> and sign in as a Student, or click <strong>GitHub Cloud Sync</strong> to connect a Firebase URL for separate devices.
           </td>
         </tr>
       `;
@@ -880,7 +1190,6 @@
       });
     }
 
-    // Global Violation Feed
     const allViolations = [];
     allStudents.forEach((s) => {
       (s.violations || []).forEach((v) => {
@@ -923,13 +1232,12 @@
 
     document.getElementById("inspStudentTitle").textContent = `${s.studentName} — Live Exam View`;
     document.getElementById("inspStudentMeta").textContent =
-      `Student ID: ${s.studentId} • Last Synced: ${new Date(s.updatedAt || Date.now()).toLocaleTimeString()}`;
+      `Student ID: ${s.studentId} • Status: ${s.status} • Last Synced: ${new Date(s.updatedAt || Date.now()).toLocaleTimeString()}`;
     document.getElementById("inspCurrentQ").textContent = `Question #${s.currentQuestion || 1}`;
     document.getElementById("inspScore").textContent = `${s.correctCount || 0} / ${QUESTIONS.length} (${s.percentage || 0}%)`;
     document.getElementById("inspAnswered").textContent = `${s.answeredCount || 0} / ${QUESTIONS.length}`;
     document.getElementById("inspViolations").textContent = `${(s.violations || []).length} / ${MAX_VIOLATIONS}`;
 
-    // 1-50 Live Matrix
     const matrix = document.getElementById("inspectorMatrix");
     matrix.innerHTML = "";
     QUESTIONS.forEach((item, idx) => {
@@ -949,7 +1257,6 @@
       matrix.appendChild(cell);
     });
 
-    // Live Question & Answer Stream
     const qaList = document.getElementById("inspQaList");
     qaList.innerHTML = "";
     QUESTIONS.forEach((item, idx) => {
@@ -978,7 +1285,6 @@
       qaList.appendChild(div);
     });
 
-    // Student Violation Log
     const vList = document.getElementById("inspViolationList");
     vList.innerHTML = "";
     if (!s.violations || s.violations.length === 0) {
@@ -1018,7 +1324,6 @@
     }, 1500);
   }
 
-  // Dashboard Tab Switching
   document.querySelectorAll(".dash-tab").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".dash-tab").forEach((b) => b.classList.remove("active"));
@@ -1056,7 +1361,6 @@
     }
   });
 
-  // Demo Live Student Simulator
   document.getElementById("simulateStudentBtn").addEventListener("click", () => {
     const presets = [
       { id: "2026-1042", name: "Bianca Morales" },
@@ -1081,11 +1385,11 @@
     }
 
     const demoViolations = [];
-    if (Math.random() > 0.4) {
+    if (Math.random() > 0.35) {
       demoViolations.push({
         strikeNumber: 1,
-        type: "Floating App / Notification Focus Loss",
-        detail: "Exam window lost focus (floating app opened or notification checked).",
+        type: "Audio / Media Device Changed",
+        detail: "External audio, Bluetooth headset, microphone, or camera was connected or disconnected.",
         timestamp: new Date().toLocaleTimeString()
       });
     }
@@ -1101,13 +1405,14 @@
       percentage: Math.round((correctCount / QUESTIONS.length) * 100),
       violations: demoViolations,
       remainingSeconds: 2850,
+      heartbeatHealthy: true,
+      lastHeartbeatAt: Date.now(),
       updatedAt: Date.now()
     });
 
     renderProfessorDashboard();
   });
 
-  // Cloud Sync Modal Controls
   const cloudModal = document.getElementById("cloudModal");
   document.getElementById("cloudSetupBtn").addEventListener("click", () => {
     document.getElementById("firebaseUrlInput").value = Sync.getCloudUrl();
@@ -1131,14 +1436,16 @@
     loginView.classList.remove("hidden");
   });
 
-  // Subscribe to Live Updates Across Tabs
-  Sync.subscribe(() => {
-    renderProfessorDashboard();
-    if (currentStudent && examActive && !examSubmitted) {
-      const me = Sync.readAllSessions()[currentStudent.studentId];
-      if (me && me.status === "FORCED_BY_PROFESSOR") {
-        submitExam("FORCED_BY_PROFESSOR");
+  Sync.subscribe(
+    () => {
+      renderProfessorDashboard();
+      if (currentStudent && examActive && !examSubmitted) {
+        const me = Sync.readAllSessions()[currentStudent.studentId];
+        if (me && me.status === "FORCED_BY_PROFESSOR") {
+          submitExam("FORCED_BY_PROFESSOR");
+        }
       }
-    }
-  });
+    },
+    (duplicateMsg) => handleDuplicateTabSignal(duplicateMsg)
+  );
 })();
