@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Online Examination Portal — Proctored Assessment &amp; Faculty Monitor</title>
+  <title>Online Examination Portal — Assessment, Faculty &amp; MIS Telemetry</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
 
   <!-- =====================================================================
-       VIEW 1: STUDENT & PROFESSOR LOGIN
+       VIEW 1: STUDENT, PROFESSOR & MIS ADMIN LOGIN
   ===================================================================== -->
   <section id="loginView" class="login-wrapper">
     <div class="brand-header">
@@ -20,25 +20,19 @@
         </svg>
       </div>
       <h1 class="brand-title">Online Examination Portal</h1>
-      <p class="brand-subtitle">Proctored Assessment System &middot; Live Faculty Monitoring</p>
+      <p class="brand-subtitle">Proctored Assessment &middot; Faculty Monitor &middot; MIS Telemetry</p>
     </div>
 
     <div class="login-card">
-      <div class="role-tabs" role="tablist">
+      <div class="role-tabs three-tabs" role="tablist">
         <button type="button" id="tabStudent" class="role-tab active" role="tab" aria-selected="true">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
-            <path d="M6 12v5c3 3 9 3 12 0v-5"/>
-          </svg>
           <span>Student</span>
         </button>
         <button type="button" id="tabProfessor" class="role-tab" role="tab" aria-selected="false">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="2" y="3" width="20" height="14" rx="2"/>
-            <line x1="8" y1="21" x2="16" y2="21"/>
-            <line x1="12" y1="17" x2="12" y2="21"/>
-          </svg>
           <span>Professor</span>
+        </button>
+        <button type="button" id="tabAdmin" class="role-tab" role="tab" aria-selected="false">
+          <span>MIS Admin</span>
         </button>
       </div>
 
@@ -53,10 +47,13 @@
 
         <div id="helpBox" class="help-box hidden">
           <div id="studentHelpText">
-            <strong>Student Login:</strong> Enter your Full Name, Student ID (e.g., <code>2026-1041</code> or any ID), and any password to enter the 50-item proctored exam.
+            <strong>Student Login:</strong> Enter Full Name, Student ID (e.g., <code>2026-1041</code> or any ID), and any password.
           </div>
           <div id="professorHelpText" class="hidden">
-            <strong>Professor Login:</strong> Enter Faculty ID <code>PROF-101</code> and password <code>proctor2026</code> to open the live monitoring dashboard.
+            <strong>Professor Login:</strong> Faculty ID <code>PROF-101</code> &middot; Password <code>proctor2026</code>
+          </div>
+          <div id="adminHelpText" class="hidden">
+            <strong>MIS Admin Login:</strong> Admin ID <code>ADMIN-01</code> &middot; Password <code>misadmin2026</code>
           </div>
         </div>
 
@@ -83,6 +80,11 @@
           </div>
         </div>
 
+        <div class="form-group">
+          <label class="form-label" for="roomCodeInput">Exam Room Code (Cross-Device Sync)</label>
+          <input id="roomCodeInput" class="form-input" type="text" value="EXAM-2026-LIVE" placeholder="e.g. EXAM-2026-LIVE" required />
+        </div>
+
         <div id="loginError" class="login-error hidden"></div>
 
         <button type="submit" id="loginSubmitBtn" class="signin-btn">Sign In to Exam</button>
@@ -99,11 +101,10 @@
         <span id="liveDot" class="live-dot"></span>
         <div>
           <div class="exam-title">Comprehensive 50-Item Examination</div>
-          <div id="studentStatusSub" class="exam-sub">18-Point Proctoring &amp; Integrity Shield Active</div>
+          <div id="studentStatusSub" class="exam-sub">18-Point Proctoring &amp; MIS Telemetry Active</div>
         </div>
       </div>
 
-      <!-- 3 Visible Violation Indicators -->
       <div class="violation-bar" aria-label="Violation Strikes">
         <span class="violation-bar-label">Violations:</span>
         <div id="strike1" class="strike-slot">
@@ -155,7 +156,7 @@
           <li><strong>Screen Rotation</strong> on mobile devices.</li>
           <li><strong>Printing</strong> or restricted keys (Screenshot, F12, Ctrl+C/V/P, <strong>Volume buttons</strong>).</li>
           <li><strong>Connecting / Disconnecting Audio or Media Devices</strong> (headphones, Bluetooth, mic, camera).</li>
-          <li><strong>Browser Back / Refresh</strong>, <strong>prolonged inactivity</strong>, missed heartbeats, or <strong>script tampering</strong>.</li>
+          <li><strong>Browser Back / Refresh</strong>, <strong>prolonged inactivity</strong>, missed heartbeats, or <strong>extensions/script tampering</strong>.</li>
         </ul>
         <div class="modal-actions">
           <button id="cancelStartBtn" type="button" class="ghost-btn">Back to Login</button>
@@ -224,9 +225,8 @@
       </div>
 
       <div class="header-right">
-        <span id="syncStatusPill" class="pill sync-pill">&#9679; Live Browser Sync</span>
-        <button id="cloudSetupBtn" type="button" class="ghost-btn">GitHub Cloud Sync</button>
-        <button id="simulateStudentBtn" type="button" class="ghost-btn">+ Simulate Live Student</button>
+        <span id="profSyncPill" class="pill sync-pill">&#9679; Cross-Device Room Live</span>
+        <button id="profCloudBtn" type="button" class="ghost-btn">Sync Settings</button>
         <button id="profLogoutBtn" type="button" class="danger-btn">Sign Out</button>
       </div>
     </header>
@@ -257,9 +257,9 @@
 
       <div class="dash-toolbar">
         <div class="dash-tabs">
-          <button type="button" class="dash-tab active" data-tab="roster">Live Student Monitor</button>
-          <button type="button" class="dash-tab" data-tab="violations">Live Violation Feed</button>
-          <button type="button" class="dash-tab" data-tab="answerkey">50-Item Answer Key</button>
+          <button type="button" class="dash-tab active" data-prof-tab="roster">Live Student Monitor</button>
+          <button type="button" class="dash-tab" data-prof-tab="violations">Live Violation Feed</button>
+          <button type="button" class="dash-tab" data-prof-tab="answerkey">50-Item Answer Key</button>
         </div>
 
         <div class="dash-filters">
@@ -270,43 +270,32 @@
             <option value="HAS_VIOLATIONS">Has Violations (&ge;1)</option>
             <option value="SUBMITTED">Submitted / Auto-Submitted</option>
           </select>
-          <button id="clearRecordsBtn" type="button" class="ghost-btn danger-text">Clear All</button>
+          <button id="profClearBtn" type="button" class="ghost-btn danger-text">Clear Room</button>
         </div>
       </div>
 
-      <!-- TAB 1: Live Student Roster Table -->
       <div id="tabPanelRoster" class="table-card">
         <table class="roster-table">
           <thead>
             <tr>
-              <th>Student</th>
+              <th>Student &amp; Device</th>
               <th>Status &amp; Heartbeat</th>
               <th>Currently Answering</th>
               <th>Progress</th>
               <th>Live Score</th>
-              <th>Violation Strikes</th>
+              <th>Violations</th>
               <th>Action</th>
             </tr>
           </thead>
-          <tbody id="rosterTableBody">
-            <tr>
-              <td colspan="7" class="empty-table-cell">
-                No students active yet. Open this page in another tab and sign in as a <strong>Student</strong>, or click <strong>+ Simulate Live Student</strong>.
-              </td>
-            </tr>
-          </tbody>
+          <tbody id="rosterTableBody"></tbody>
         </table>
       </div>
 
-      <!-- TAB 2: Global Violation Feed -->
       <div id="tabPanelViolations" class="table-card padded-card hidden">
         <h3 class="panel-heading">Real-Time Violation Stream (All Students)</h3>
-        <ul id="globalViolationFeed" class="audit-list">
-          <li class="muted-note">No violations recorded yet.</li>
-        </ul>
+        <ul id="globalViolationFeed" class="audit-list"></ul>
       </div>
 
-      <!-- TAB 3: Official 50-Item Answer Key -->
       <div id="tabPanelAnswerKey" class="table-card padded-card hidden">
         <h3 class="panel-heading">Comprehensive 50-Item Exam &mdash; Official Answer Key</h3>
         <div id="answerKeyList" class="live-qa-list tall-list"></div>
@@ -363,25 +352,153 @@
         </div>
       </div>
     </div>
+  </section>
 
-    <!-- Optional Firebase Realtime Database URL Modal for Multi-Device GitHub Pages Sync -->
-    <div id="cloudModal" class="overlay hidden">
-      <div class="modal left-modal">
-        <h2>Cross-Device Live Sync (GitHub Pages)</h2>
-        <p>
-          Same-browser tabs sync automatically. To watch students taking the exam on <strong>separate phones or laptops</strong> on GitHub Pages, paste a free <strong>Firebase Realtime Database URL</strong>:
-        </p>
-        <div class="form-group">
-          <label class="form-label" for="firebaseUrlInput">Firebase Realtime Database URL</label>
-          <input id="firebaseUrlInput" class="form-input" type="url" placeholder="https://your-project-default-rtdb.firebaseio.com" />
+  <!-- =====================================================================
+       VIEW 4: MIS / SYSTEM ADMINISTRATOR COMMAND CENTER
+  ===================================================================== -->
+  <section id="adminView" class="hidden">
+    <header class="app-header admin-header">
+      <div class="exam-meta">
+        <span class="live-dot active"></span>
+        <div>
+          <div class="exam-title">MIS / System Administrator Telemetry &amp; Forensics</div>
+          <div id="adminHeaderSub" class="exam-sub">Full Student Activity Stream, Extension Detection &amp; Device Audit</div>
         </div>
-        <div class="modal-footer-right">
-          <button id="closeCloudModalBtn" type="button" class="ghost-btn">Cancel</button>
-          <button id="saveCloudUrlBtn" type="button" class="primary-btn">Save &amp; Connect</button>
+      </div>
+
+      <div class="header-right">
+        <span id="adminSyncPill" class="pill sync-pill">&#9679; Cross-Device Room Live</span>
+        <button id="adminCloudBtn" type="button" class="ghost-btn">Sync Settings</button>
+        <button id="adminLogoutBtn" type="button" class="danger-btn">Sign Out</button>
+      </div>
+    </header>
+
+    <div class="prof-container">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Connected Devices</div>
+          <div id="misKpiDevices" class="kpi-value">0</div>
+          <div id="misKpiDevicesSub" class="kpi-sub">Mobile &amp; Desktop clients</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Extension / DOM Alerts</div>
+          <div id="misKpiExtensions" class="kpi-value danger-text">0</div>
+          <div id="misKpiExtensionsSub" class="kpi-sub">Injected scripts, overlays &amp; add-ons</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Total Logged Events</div>
+          <div id="misKpiEvents" class="kpi-value">0</div>
+          <div id="misKpiEventsSub" class="kpi-sub">Every click, navigation &amp; answer</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Hardware / Display Flags</div>
+          <div id="misKpiHardware" class="kpi-value warning-text">0</div>
+          <div id="misKpiHardwareSub" class="kpi-sub">Multi-monitor, DevTools &amp; audio swaps</div>
+        </div>
+      </div>
+
+      <div class="dash-toolbar">
+        <div class="dash-tabs">
+          <button type="button" class="dash-tab active" data-mis-tab="devices">Examinee Telemetry &amp; Extensions</button>
+          <button type="button" class="dash-tab" data-mis-tab="extensions">Extension &amp; DOM Injection Log</button>
+          <button type="button" class="dash-tab" data-mis-tab="timeline">Master Activity Stream (All Actions)</button>
+        </div>
+
+        <div class="dash-filters">
+          <input id="misSearchInput" class="search-input" type="text" placeholder="Filter by Student, OS, or Extension..." />
+          <button id="misExportAllBtn" type="button" class="ghost-btn">Export All JSON</button>
+          <button id="misClearBtn" type="button" class="ghost-btn danger-text">Clear Room</button>
+        </div>
+      </div>
+
+      <!-- MIS TAB 1: Examinee Device, Extension & Activity Table -->
+      <div id="misPanelDevices" class="table-card">
+        <table class="roster-table">
+          <thead>
+            <tr>
+              <th>Examinee</th>
+              <th>Device, OS &amp; Browser</th>
+              <th>Extension &amp; DOM Status</th>
+              <th>Network &amp; Peripherals</th>
+              <th>Exam Status &amp; Score</th>
+              <th>MIS Forensics</th>
+            </tr>
+          </thead>
+          <tbody id="misRosterBody"></tbody>
+        </table>
+      </div>
+
+      <!-- MIS TAB 2: Extension & Script Injection Log -->
+      <div id="misPanelExtensions" class="table-card padded-card hidden">
+        <h3 class="panel-heading">Detected Browser Extensions, DOM Injections &amp; Script Anomalies</h3>
+        <p class="muted-note" style="margin-bottom: 12px;">
+          Captures third-party extension DOM mutations (e.g., AI assistants, Grammarly, translators, dark-mode injectors), <code>chrome-extension://</code> or <code>moz-extension://</code> resources, and tampered globals.
+        </p>
+        <ul id="misExtensionFeed" class="audit-list"></ul>
+      </div>
+
+      <!-- MIS TAB 3: Master Chronological Activity Stream -->
+      <div id="misPanelTimeline" class="table-card padded-card hidden">
+        <h3 class="panel-heading">Master Chronological Activity Stream (Every Student Action)</h3>
+        <ul id="misMasterTimeline" class="audit-list"></ul>
+      </div>
+    </div>
+
+    <!-- MIS Full Student Forensic Modal -->
+    <div id="misForensicModal" class="overlay hidden">
+      <div class="modal wide xwide">
+        <div class="inspector-top">
+          <div>
+            <h2 id="misModalTitle">MIS Full Student Forensic Report</h2>
+            <div id="misModalMeta" class="exam-sub">ID: -- &bull; Room: --</div>
+          </div>
+          <div class="inspector-actions" style="flex-wrap: wrap;">
+            <button id="misResetStrikesBtn" type="button" class="ghost-btn">Reset Strikes &amp; Unlock</button>
+            <button id="misForceSubmitBtn" type="button" class="danger-btn">Force Submit</button>
+            <button id="misExportStudentBtn" type="button" class="primary-btn">Export JSON</button>
+            <button id="closeMisModalBtn" type="button" class="ghost-btn">Close</button>
+          </div>
+        </div>
+
+        <h4 class="section-subhead">1. Device, Display, Hardware &amp; Network Fingerprint</h4>
+        <div id="misTelemetryGrid" class="telemetry-grid"></div>
+
+        <div class="inspector-split">
+          <div>
+            <h4 class="section-subhead">2. Detected Extensions &amp; DOM / Script Anomalies</h4>
+            <ul id="misStudentExtList" class="audit-list scrollable-audit"></ul>
+          </div>
+          <div>
+            <h4 class="section-subhead">3. Complete Chronological Activity Log (Every Action)</h4>
+            <ul id="misStudentActivityList" class="audit-list scrollable-audit"></ul>
+          </div>
         </div>
       </div>
     </div>
   </section>
+
+  <!-- Shared Cross-Device Sync Settings Modal -->
+  <div id="cloudModal" class="overlay hidden">
+    <div class="modal left-modal">
+      <h2>Cross-Device Live Sync Settings</h2>
+      <p>
+        Devices sharing the same <strong>Exam Room Code</strong> automatically sync over the built-in cloud relay (works across phones and laptops on GitHub Pages). You can also switch rooms or attach a custom Firebase Realtime Database URL:
+      </p>
+      <div class="form-group">
+        <label class="form-label" for="syncRoomInput">Active Exam Room Code</label>
+        <input id="syncRoomInput" class="form-input" type="text" placeholder="EXAM-2026-LIVE" />
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="firebaseUrlInput">Optional Custom Firebase RTDB URL</label>
+        <input id="firebaseUrlInput" class="form-input" type="url" placeholder="https://your-project-default-rtdb.firebaseio.com" />
+      </div>
+      <div class="modal-footer-right">
+        <button id="closeCloudModalBtn" type="button" class="ghost-btn">Cancel</button>
+        <button id="saveCloudUrlBtn" type="button" class="primary-btn">Apply &amp; Sync</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Separated JavaScript Modules -->
   <script src="questions.js"></script>
